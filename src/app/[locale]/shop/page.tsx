@@ -2,11 +2,19 @@ import type { Metadata } from "next";
 import { ShopGrid } from "@/components/store/shop-grid";
 import { storeCopy } from "@/lib/store/copy";
 import { normalizeStoreLocale } from "@/lib/store/locale";
+import { getStorePageMetadata } from "@/lib/store/metadata";
 import { getStorefrontProducts } from "@/lib/store/repository";
 import type { ProductCategory } from "@/lib/store/types";
 
-export const metadata: Metadata = { title: "Collection" };
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  return getStorePageMetadata(normalizeStoreLocale((await params).locale), "shop");
+}
 
 export default async function ShopPage({
   params,

@@ -30,7 +30,7 @@ export default async function HomePage({
 
   return (
     <main className="qm-home">
-      <EditorialRail />
+      <EditorialRail locale={locale} />
       <section className="qm-home-hero">
         <div className="qm-hero-copy qm-reveal qm-reveal-1">
           <p className="qm-kicker">{copy.heroKicker}</p>
@@ -91,7 +91,7 @@ export default async function HomePage({
             </span>
           </Link>
           <div className="qm-mosaic-story qm-reveal qm-reveal-4">
-            <p className="qm-kicker">ATLIER NOTES · 02</p>
+            <p className="qm-kicker">{copy.notesKicker}</p>
             <h2>{copy.featureTitle}</h2>
             <div className="qm-short-rule" />
             <p>{copy.featureBody}</p>
@@ -119,7 +119,7 @@ export default async function HomePage({
         </section>
       ) : null}
 
-      <section className="qm-service-strip" aria-label="Service promises">
+      <section className="qm-service-strip" aria-label={copy.servicePromises}>
         <article>
           <span>01</span>
           <div>

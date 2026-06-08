@@ -6,10 +6,21 @@ import { getSession } from "@/lib/auth/session";
 import { getOrder, getOrderForUser } from "@/lib/db/commerce";
 import { storeCopy } from "@/lib/store/copy";
 import { formatPrice, normalizeStoreLocale, storePath } from "@/lib/store/locale";
+import { getStorePageMetadata } from "@/lib/store/metadata";
 import { ORDER_RECEIPT_COOKIE } from "@/lib/store/server-identity";
 
-export const metadata: Metadata = { title: "Order confirmed" };
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  return getStorePageMetadata(
+    normalizeStoreLocale((await params).locale),
+    "checkoutSuccess",
+  );
+}
 
 export default async function CheckoutSuccessPage({
   params,

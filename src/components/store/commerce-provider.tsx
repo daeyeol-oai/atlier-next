@@ -27,10 +27,10 @@ type CommerceContextValue = {
   orders: CommerceOrderSummary[];
   hydrated: boolean;
   cartCount: number;
-  addItem: (productId: string, quantity?: number) => void;
-  setQuantity: (productId: string, quantity: number) => void;
-  removeItem: (productId: string) => void;
-  clearCart: () => void;
+  addItem: (productId: string, quantity?: number) => Promise<CartMutationResult>;
+  setQuantity: (productId: string, quantity: number) => Promise<CartMutationResult>;
+  removeItem: (productId: string) => Promise<CartMutationResult>;
+  clearCart: () => Promise<CartMutationResult>;
   toggleWishlist: (productId: string) => void;
   completeOrder: (order: MockOrder) => void;
 };
@@ -46,14 +46,105 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
-type ServerCartResponse = {
-  cart?: { items?: Array<{ productId: string; quantity: number }> };
+export type CartMutationResult = {
+  persisted: boolean;
+  authoritative: boolean;
+  items: CartItem[];
 };
 
 type ServerWishlistResponse = {
   products?: Array<{ id: string }>;
   persistence?: "client" | "sqlite";
 };
+
+type CartFetcher = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) => Promise<Response>;
+
+export function cartItemsFromServerPayload(payload: unknown): CartItem[] {
+  if (!payload || typeof payload !== "object" || !("cart" in payload)) {
+    throw new Error("Cart response is missing its cart payload.");
+  }
+  const cart = (payload as { cart?: unknown }).cart;
+  if (!cart || typeof cart !== "object" || !("items" in cart)) {
+    throw new Error("Cart response is missing its items.");
+  }
+  const rawItems = (cart as { items?: unknown }).items;
+  if (!Array.isArray(rawItems)) {
+    throw new Error("Cart response items are invalid.");
+  }
+
+  const seen = new Set<string>();
+  return rawItems.map((item) => {
+    if (!item || typeof item !== "object") {
+      throw new Error("Cart response contains an invalid item.");
+    }
+    const { productId, quantity } = item as {
+      productId?: unknown;
+      quantity?: unknown;
+    };
+    if (
+      typeof productId !== "string" ||
+      !productId.trim() ||
+      seen.has(productId) ||
+      !Number.isInteger(quantity) ||
+      Number(quantity) < 1 ||
+      Number(quantity) > 10
+    ) {
+      throw new Error("Cart response contains an invalid item.");
+    }
+    seen.add(productId);
+    return { productId, quantity: Number(quantity) };
+  });
+}
+
+export async function requestCartMutation({
+  productId,
+  quantity,
+  locale,
+  fallbackItems,
+  fetcher = fetch,
+}: {
+  productId: string;
+  quantity: number;
+  locale: StoreLocale;
+  fallbackItems: CartItem[];
+  fetcher?: CartFetcher;
+}): Promise<CartMutationResult> {
+  try {
+    const response = await fetcher("/api/cart", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ productId, quantity, locale }),
+      keepalive: true,
+    });
+    if (!response.ok) throw new Error("Unable to persist cart.");
+    return {
+      persisted: true,
+      authoritative: true,
+      items: cartItemsFromServerPayload(await response.json()),
+    };
+  } catch {
+    try {
+      const response = await fetcher(`/api/cart?locale=${locale}`, {
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Unable to recover cart.");
+      return {
+        persisted: false,
+        authoritative: true,
+        items: cartItemsFromServerPayload(await response.json()),
+      };
+    } catch {
+      return {
+        persisted: false,
+        authoritative: false,
+        items: fallbackItems,
+      };
+    }
+  }
+}
 
 export function CommerceProvider({
   children,
@@ -67,15 +158,25 @@ export function CommerceProvider({
   const [orders, setOrders] = useState<CommerceOrderSummary[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const itemsRef = useRef<CartItem[]>([]);
+  const authoritativeItemsRef = useRef<CartItem[]>([]);
   const wishlistRef = useRef<string[]>([]);
   const wishlistPersistenceRef = useRef<"client" | "sqlite">("client");
   const cartPersistenceRef = useRef<Promise<void>>(Promise.resolve());
   const cartPersistenceGenerationRef = useRef(0);
+  const cartMutationRevisionRef = useRef(0);
 
   const commitItems = useCallback((next: CartItem[]) => {
     itemsRef.current = next;
     setItems(next);
   }, []);
+
+  const commitAuthoritativeItems = useCallback(
+    (next: CartItem[]) => {
+      authoritativeItemsRef.current = next;
+      commitItems(next);
+    },
+    [commitItems],
+  );
 
   const commitWishlist = useCallback((next: string[]) => {
     wishlistRef.current = next;
@@ -85,24 +186,44 @@ export function CommerceProvider({
   const persistCartItem = useCallback(
     (productId: string, quantity: number) => {
       const generation = cartPersistenceGenerationRef.current;
-      const task = cartPersistenceRef.current
-        .then(async () => {
-          if (generation !== cartPersistenceGenerationRef.current) return;
-          const response = await fetch("/api/cart", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ productId, quantity, locale }),
-            keepalive: true,
-          });
-          if (!response.ok) throw new Error("Unable to persist cart.");
-        })
-        .catch(() => {
-          // Optimistic state remains usable while the persistence layer recovers.
+      const revision = ++cartMutationRevisionRef.current;
+      const task = cartPersistenceRef.current.then(async () => {
+        if (generation !== cartPersistenceGenerationRef.current) {
+          return {
+            persisted: false,
+            authoritative: false,
+            items: authoritativeItemsRef.current,
+          } satisfies CartMutationResult;
+        }
+
+        const result = await requestCartMutation({
+          productId,
+          quantity,
+          locale,
+          fallbackItems: authoritativeItemsRef.current,
         });
-      cartPersistenceRef.current = task;
+        if (generation !== cartPersistenceGenerationRef.current) {
+          return {
+            persisted: false,
+            authoritative: false,
+            items: authoritativeItemsRef.current,
+          } satisfies CartMutationResult;
+        }
+        if (result.authoritative) {
+          authoritativeItemsRef.current = result.items;
+        }
+        if (revision === cartMutationRevisionRef.current) {
+          commitItems(result.items);
+        }
+        return result;
+      });
+      cartPersistenceRef.current = task.then(
+        () => undefined,
+        () => undefined,
+      );
       return task;
     },
-    [locale],
+    [commitItems, locale],
   );
 
   const hydrateCommerce = useCallback(
@@ -110,7 +231,7 @@ export function CommerceProvider({
       setHydrated(false);
       if (clearLocal) {
         window.localStorage.removeItem(GUEST_WISHLIST_STORAGE_KEY);
-        commitItems([]);
+        commitAuthoritativeItems([]);
         commitWishlist([]);
         setOrders([]);
       }
@@ -126,15 +247,11 @@ export function CommerceProvider({
           cache: "no-store",
         });
         if (!cartResponse.ok) throw new Error("Unable to load cart.");
-        const cartData = (await cartResponse.json()) as ServerCartResponse;
-        commitItems(
-          (cartData.cart?.items ?? []).map((item) => ({
-            productId: item.productId,
-            quantity: item.quantity,
-          })),
+        commitAuthoritativeItems(
+          cartItemsFromServerPayload(await cartResponse.json()),
         );
       } catch {
-        commitItems([]);
+        commitAuthoritativeItems([]);
       }
 
       try {
@@ -165,7 +282,7 @@ export function CommerceProvider({
 
       setHydrated(true);
     },
-    [commitItems, commitWishlist, locale],
+    [commitAuthoritativeItems, commitWishlist, locale],
   );
 
   useEffect(() => {
@@ -179,6 +296,7 @@ export function CommerceProvider({
     const handleAuthChanged = (event: Event) => {
       const detail = (event as CustomEvent<{ status?: string }>).detail;
       cartPersistenceGenerationRef.current += 1;
+      cartMutationRevisionRef.current += 1;
       void hydrateCommerce({
         clearLocal: detail?.status === "signed-out",
       });
@@ -199,41 +317,65 @@ export function CommerceProvider({
   const addItem = useCallback((productId: string, quantity = 1) => {
     const current = itemsRef.current;
     const existing = current.find((item) => item.productId === productId);
+    const normalizedQuantity = Number.isFinite(quantity)
+      ? Math.min(10, Math.max(1, Math.floor(quantity)))
+      : 1;
     const next = existing
       ? current.map((item) =>
         item.productId === productId
-          ? { ...item, quantity: Math.min(10, item.quantity + quantity) }
+          ? { ...item, quantity: Math.min(10, item.quantity + normalizedQuantity) }
           : item,
         )
-      : [...current, { productId, quantity: Math.max(1, quantity) }];
+      : [...current, { productId, quantity: normalizedQuantity }];
     const persisted = next.find((item) => item.productId === productId);
     commitItems(next);
-    void persistCartItem(productId, persisted?.quantity ?? 1);
+    return persistCartItem(productId, persisted?.quantity ?? 1);
   }, [commitItems, persistCartItem]);
 
   const setQuantity = useCallback((productId: string, quantity: number) => {
+    if (!Number.isFinite(quantity)) {
+      return Promise.resolve({
+        persisted: false,
+        authoritative: false,
+        items: authoritativeItemsRef.current,
+      } satisfies CartMutationResult);
+    }
+    const normalizedQuantity = Math.min(10, Math.floor(quantity));
     const current = itemsRef.current;
     const next =
-      quantity < 1
+      normalizedQuantity < 1
         ? current.filter((item) => item.productId !== productId)
         : current.map((item) =>
             item.productId === productId
-              ? { ...item, quantity: Math.min(10, Math.floor(quantity)) }
+              ? { ...item, quantity: normalizedQuantity }
               : item,
           );
     commitItems(next);
-    void persistCartItem(productId, quantity);
+    return persistCartItem(productId, normalizedQuantity);
   }, [commitItems, persistCartItem]);
 
   const removeItem = useCallback((productId: string) => {
     commitItems(itemsRef.current.filter((item) => item.productId !== productId));
-    void persistCartItem(productId, 0);
+    return persistCartItem(productId, 0);
   }, [commitItems, persistCartItem]);
 
   const clearCart = useCallback(() => {
     const current = itemsRef.current;
     commitItems([]);
-    void Promise.all(current.map((item) => persistCartItem(item.productId, 0)));
+    if (!current.length) {
+      return Promise.resolve({
+        persisted: true,
+        authoritative: true,
+        items: [],
+      } satisfies CartMutationResult);
+    }
+    return Promise.all(
+      current.map((item) => persistCartItem(item.productId, 0)),
+    ).then((results) => ({
+      persisted: results.every((result) => result.persisted),
+      authoritative: results.at(-1)?.authoritative ?? false,
+      items: results.at(-1)?.items ?? authoritativeItemsRef.current,
+    }));
   }, [commitItems, persistCartItem]);
 
   const toggleWishlist = useCallback((productId: string) => {
@@ -257,8 +399,10 @@ export function CommerceProvider({
       totalCents: order.quote.totalCents,
     };
     setOrders((current) => [summary, ...current].slice(0, 20));
-    commitItems([]);
-  }, [commitItems]);
+    cartPersistenceGenerationRef.current += 1;
+    cartMutationRevisionRef.current += 1;
+    commitAuthoritativeItems([]);
+  }, [commitAuthoritativeItems]);
 
   const value = useMemo<CommerceContextValue>(
     () => ({

@@ -1,5 +1,11 @@
-import type { ProductRecord, SessionUser } from "@/lib/db/types";
-import type { AdminAuditEvent, AdminCustomer, AdminOrder, AdminProduct } from "./admin-data";
+import type { OrderStatus, PaymentStatus, ProductRecord, SessionUser } from "@/lib/db/types";
+import {
+  adminOrderStatusFulfillment,
+  type AdminAuditEvent,
+  type AdminCustomer,
+  type AdminOrder,
+  type AdminProduct,
+} from "./admin-data";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -36,8 +42,8 @@ export function toAdminOrder(order: {
   userId: string | null;
   customerName: string | null;
   email: string;
-  status: string;
-  paymentStatus: string;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
   totalCents: number;
   createdAt: string;
 }): AdminOrder {
@@ -48,23 +54,23 @@ export function toAdminOrder(order: {
     customer: order.customerName || order.email,
     total: order.totalCents / 100,
     status: titleCase(order.paymentStatus),
-    fulfillment: fulfillmentLabel(order.status),
+    fulfillment: adminOrderStatusFulfillment[order.status],
     date: formatDate(order.createdAt),
   };
 }
 
 export function toAdminCustomers(
   users: Array<SessionUser & { createdAt: string }>,
-  orders: AdminOrder[],
+  commerceSummaries: Array<{ userId: string; orderCount: number; netSpentCents: number }>,
 ): AdminCustomer[] {
   return users.map((user) => {
-    const customerOrders = orders.filter((order) => order.userId === user.id);
+    const commerce = commerceSummaries.find((summary) => summary.userId === user.id);
     return {
       id: user.id,
       name: user.name,
       email: user.email,
-      orders: customerOrders.length,
-      spent: customerOrders.reduce((sum, order) => sum + order.total, 0),
+      orders: commerce?.orderCount ?? 0,
+      spent: (commerce?.netSpentCents ?? 0) / 100,
       locale: user.locale.toUpperCase(),
       joined: formatDate(user.createdAt),
       status: user.role === "ADMIN" ? "Administrator" : "Active",
@@ -91,16 +97,6 @@ export function toAdminAuditEvent(event: {
     time: formatDate(event.createdAt),
     status: "Complete",
   };
-}
-
-function fulfillmentLabel(status: string) {
-  return status === "FULFILLED"
-    ? "Delivered"
-    : status === "PROCESSING"
-      ? "Processing"
-      : status === "CANCELLED"
-        ? "Cancelled"
-        : "Unfulfilled";
 }
 
 function formatDate(value: string) {

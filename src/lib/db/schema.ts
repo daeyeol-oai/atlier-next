@@ -302,4 +302,12 @@ export const migrations: Migration[] = [
       ALTER TABLE product_translations ADD COLUMN finish TEXT;
     `,
   },
+  {
+    version: 7,
+    name: "product_review_attestation",
+    sql: `
+      ALTER TABLE products ADD COLUMN review_attestation_json TEXT;
+      ALTER TABLE products ADD COLUMN reviewed_at TEXT;
+    `,
+  },
 ];

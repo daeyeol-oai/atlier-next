@@ -18,6 +18,7 @@ export const runtime = "nodejs";
 const MAX_CHECKOUT_BODY_BYTES = 24 * 1024;
 const CHECKOUT_RATE_LIMIT = 8;
 const CHECKOUT_RATE_WINDOW_MS = 10 * 60 * 1_000;
+const MAX_CHECKOUT_RATE_LIMIT_KEYS = 5_000;
 const idempotencyKeySchema = z
   .string()
   .trim()
@@ -196,8 +197,15 @@ function checkoutPrincipal(identity: { userId?: string; guestToken?: string }) {
 
 function enforceCheckoutRateLimit(principal: string) {
   const now = Date.now();
+  pruneCheckoutRateLimits(now);
   const current = checkoutRateLimits.get(principal);
   if (!current || current.resetAt <= now) {
+    if (checkoutRateLimits.size >= MAX_CHECKOUT_RATE_LIMIT_KEYS) {
+      throw new RequestValidationError(
+        "Too many checkout attempts. Try again in a few minutes.",
+        429,
+      );
+    }
     checkoutRateLimits.set(principal, {
       count: 1,
       resetAt: now + CHECKOUT_RATE_WINDOW_MS,
@@ -211,6 +219,12 @@ function enforceCheckoutRateLimit(principal: string) {
     );
   }
   current.count += 1;
+}
+
+function pruneCheckoutRateLimits(now: number) {
+  for (const [key, entry] of checkoutRateLimits) {
+    if (entry.resetAt <= now) checkoutRateLimits.delete(key);
+  }
 }
 
 function createReceiptProduct(

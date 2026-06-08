@@ -23,13 +23,110 @@ function renderRequirements(items) {
   return items.map((item) => `- **${safeInline(item.id)}** ${safeInline(item.requirement)}`).join("\n");
 }
 
+const acceptanceFallbacks = {
+  given: "the precondition is not specified",
+  when: "the triggering action is not specified",
+  then: "the expected outcome is not specified",
+};
+
+function acceptanceText(value) {
+  return String(value ?? "")
+    .replace(/\r?\n/g, " ")
+    .replace(/^\s*[-*\u2022]\s*/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function stripLeadingKeyword(value, keyword) {
+  const pattern = new RegExp(`^(?:${keyword}\\b\\s*(?:[:,.;\u2013\u2014-]\\s*)?)+`, "i");
+  return value.replace(pattern, "").trim();
+}
+
+function cleanAcceptanceClause(value, keyword) {
+  const clause = stripLeadingKeyword(acceptanceText(value), keyword)
+    .replace(/[\s,;:.]+$/g, "")
+    .trim();
+  return clause || acceptanceFallbacks[keyword];
+}
+
+const clauseDivider = "(?:\\s*[,;.]\\s*|\\s+)";
+const whenKeyword = "when\\b\\s*(?:[:,.;\u2013\u2014-]\\s*)?";
+const thenKeyword = "then\\b\\s*(?:[:,.;\u2013\u2014-]\\s*)?";
+
+function parseFullAcceptanceCriterion(value) {
+  const text = acceptanceText(value);
+  const match = text.match(
+    new RegExp(
+      `^given\\b\\s*(?:[:,.;\u2013\u2014-]\\s*)?(.+?)${clauseDivider}${whenKeyword}(.+?)${clauseDivider}${thenKeyword}(.+)$`,
+      "i",
+    ),
+  );
+  if (!match) return undefined;
+  return {
+    given: cleanAcceptanceClause(match[1], "given"),
+    when: cleanAcceptanceClause(match[2], "when"),
+    then: cleanAcceptanceClause(match[3], "then"),
+  };
+}
+
+function parseGivenField(value) {
+  const text = stripLeadingKeyword(acceptanceText(value), "given");
+  const fullMatch = text.match(
+    new RegExp(`^(.+?)${clauseDivider}${whenKeyword}(.+?)${clauseDivider}${thenKeyword}(.+)$`, "i"),
+  );
+  if (fullMatch) {
+    return {
+      given: cleanAcceptanceClause(fullMatch[1], "given"),
+      when: cleanAcceptanceClause(fullMatch[2], "when"),
+      then: cleanAcceptanceClause(fullMatch[3], "then"),
+    };
+  }
+
+  const pairMatch = text.match(new RegExp(`^(.+?)${clauseDivider}${whenKeyword}(.+)$`, "i"));
+  if (pairMatch) {
+    return {
+      given: cleanAcceptanceClause(pairMatch[1], "given"),
+      when: cleanAcceptanceClause(pairMatch[2], "when"),
+    };
+  }
+
+  return { given: cleanAcceptanceClause(text, "given") };
+}
+
+function parseWhenField(value) {
+  const text = stripLeadingKeyword(acceptanceText(value), "when");
+  const match = text.match(new RegExp(`^(.+?)${clauseDivider}${thenKeyword}(.+)$`, "i"));
+  if (match) {
+    return {
+      when: cleanAcceptanceClause(match[1], "when"),
+      then: cleanAcceptanceClause(match[2], "then"),
+    };
+  }
+  return { when: cleanAcceptanceClause(text, "when") };
+}
+
+function normalizeAcceptanceCriterion(item) {
+  for (const value of [item?.given, item?.when, item?.then]) {
+    const fullCriterion = parseFullAcceptanceCriterion(value);
+    if (fullCriterion) return fullCriterion;
+  }
+
+  const given = parseGivenField(item?.given);
+  const when = parseWhenField(item?.when);
+  return {
+    given: given.given,
+    when: given.when || when.when,
+    then: given.then || when.then || cleanAcceptanceClause(item?.then, "then"),
+  };
+}
+
 function renderAcceptanceCriteria(items) {
   if (!Array.isArray(items) || items.length === 0) return "- None identified.";
   return items
-    .map(
-      (item) =>
-        `- **${safeInline(item.id)}** Given ${safeInline(item.given)}, when ${safeInline(item.when)}, then ${safeInline(item.then)}.`,
-    )
+    .map((item) => {
+      const criterion = normalizeAcceptanceCriterion(item);
+      return `- **${safeInline(item.id)}** Given ${safeInline(criterion.given)}, when ${safeInline(criterion.when)}, then ${safeInline(criterion.then)}.`;
+    })
     .join("\n");
 }
 

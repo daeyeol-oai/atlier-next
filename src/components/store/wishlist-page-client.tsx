@@ -28,7 +28,7 @@ export function WishlistPageClient({
         <p>{copy.wishlistEmpty}</p>
       </header>
       {!hydrated ? (
-        <div className="qm-loading-rule" aria-label="Loading saved pieces" />
+        <div className="qm-loading-rule" aria-label={copy.loadingWishlist} />
       ) : savedProducts.length ? (
         <div className="qm-product-grid">
           {savedProducts.map((product) => (

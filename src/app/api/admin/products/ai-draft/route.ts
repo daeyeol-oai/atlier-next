@@ -6,6 +6,7 @@ import { getOpenAIClient, isOpenAIDemoMode } from "@/lib/ai/openai";
 import { assertSameOrigin } from "@/lib/auth/request";
 import { jsonError } from "@/lib/auth/response";
 import { requireRole } from "@/lib/auth/session";
+import { adminProductCategories } from "@/lib/catalog/admin-product";
 import { recordAuditEvent } from "@/lib/db/admin";
 import { createAiGenerationJob } from "@/lib/db/ai-generation";
 
@@ -29,7 +30,7 @@ const localizedCopySchema = z.object({
 
 const productDraftSchema = z.object({
   sku: z.string().regex(/^ATL-[A-Z0-9]{3,8}$/),
-  category: z.enum(["Seating", "Tables", "Storage", "Lighting", "Accessories"]),
+  category: z.enum(adminProductCategories),
   material: z.string().min(2).max(160),
   finish: z.string().min(2).max(100),
   dimensions: z.string().min(4).max(140),

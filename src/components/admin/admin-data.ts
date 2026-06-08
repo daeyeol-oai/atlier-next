@@ -1,4 +1,25 @@
+import type { OrderStatus } from "@/lib/db/types";
+
 export type ProductStatus = "Published" | "Review" | "Draft" | "Archived";
+export const adminFulfillmentStatuses = [
+  "Unfulfilled",
+  "Processing",
+  "Delivered",
+  "Cancelled",
+] as const;
+export type AdminFulfillmentStatus = (typeof adminFulfillmentStatuses)[number];
+export const adminFulfillmentOrderStatus = {
+  Unfulfilled: "PLACED",
+  Processing: "PROCESSING",
+  Delivered: "FULFILLED",
+  Cancelled: "CANCELLED",
+} satisfies Record<AdminFulfillmentStatus, OrderStatus>;
+export const adminOrderStatusFulfillment = {
+  PLACED: "Unfulfilled",
+  PROCESSING: "Processing",
+  FULFILLED: "Delivered",
+  CANCELLED: "Cancelled",
+} satisfies Record<OrderStatus, AdminFulfillmentStatus>;
 
 export interface AdminProduct {
   recordId: string;
@@ -19,7 +40,7 @@ export interface AdminOrder {
   customer: string;
   total: number;
   status: string;
-  fulfillment: string;
+  fulfillment: AdminFulfillmentStatus;
   date: string;
   userId?: string | null;
 }
@@ -123,9 +144,9 @@ export const adminProducts: AdminProduct[] = [
 
 export const adminOrders: AdminOrder[] = [
   { recordId: "ord_1048", id: "ATL-1048", customer: "Eleanor Park", total: 3320, status: "Paid", fulfillment: "Processing", date: "Jun 08, 2026" },
-  { recordId: "ord_1047", id: "ATL-1047", customer: "Min-jun Lee", total: 2900, status: "Paid", fulfillment: "Ready", date: "Jun 08, 2026" },
+  { recordId: "ord_1047", id: "ATL-1047", customer: "Min-jun Lee", total: 2900, status: "Paid", fulfillment: "Processing", date: "Jun 08, 2026" },
   { recordId: "ord_1046", id: "ATL-1046", customer: "Lin Yu", total: 1650, status: "Pending", fulfillment: "Unfulfilled", date: "Jun 07, 2026" },
-  { recordId: "ord_1045", id: "ATL-1045", customer: "Camille Moreau", total: 5590, status: "Paid", fulfillment: "Shipped", date: "Jun 07, 2026" },
+  { recordId: "ord_1045", id: "ATL-1045", customer: "Camille Moreau", total: 5590, status: "Paid", fulfillment: "Processing", date: "Jun 07, 2026" },
   { recordId: "ord_1044", id: "ATL-1044", customer: "Noah Williams", total: 980, status: "Paid", fulfillment: "Delivered", date: "Jun 06, 2026" },
 ];
 

@@ -20,6 +20,16 @@ const validBody = {
   locale: "en",
 };
 
+type CheckoutRateEntry = { count: number; resetAt: number };
+
+function checkoutRateLimits() {
+  return (
+    globalThis as typeof globalThis & {
+      __atlierCheckoutRateLimits?: Map<string, CheckoutRateEntry>;
+    }
+  ).__atlierCheckoutRateLimits as Map<string, CheckoutRateEntry>;
+}
+
 function request(
   body: unknown = validBody,
   options: { cookie?: string; idempotencyKey?: string; contentLength?: string } = {},
@@ -47,6 +57,7 @@ describe("mock checkout request guards", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    checkoutRateLimits().clear();
   });
 
   afterAll(() => {
@@ -110,5 +121,48 @@ describe("mock checkout request guards", () => {
       }),
     );
     expect(limited.status).toBe(429);
+  });
+
+  it("prunes expired checkout entries and bounds retained identities", async () => {
+    const limits = checkoutRateLimits();
+    const now = Date.now();
+    for (let index = 0; index < 4_999; index += 1) {
+      limits.set(`active:${index}`, { count: 1, resetAt: now + 60_000 });
+    }
+    for (let index = 0; index < 6; index += 1) {
+      limits.set(`expired:${index}`, { count: 1, resetAt: now - 1 });
+    }
+
+    const response = await checkout(
+      request(validBody, {
+        cookie: `bounded-${crypto.randomUUID()}`,
+        idempotencyKey: `checkout-bounded-${crypto.randomUUID()}`,
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(Array.from(limits.keys()).some((key) => key.startsWith("expired:"))).toBe(false);
+    expect(limits.size).toBe(5_000);
+  });
+
+  it("rejects a new checkout identity at capacity without evicting active entries", async () => {
+    const limits = checkoutRateLimits();
+    const now = Date.now();
+    const sentinel = "active:sentinel";
+    limits.set(sentinel, { count: 1, resetAt: now + 60_000 });
+    for (let index = 1; index < 5_000; index += 1) {
+      limits.set(`active:${index}`, { count: 1, resetAt: now + 60_000 });
+    }
+
+    const response = await checkout(
+      request(validBody, {
+        cookie: `capacity-${crypto.randomUUID()}`,
+        idempotencyKey: `checkout-capacity-${crypto.randomUUID()}`,
+      }),
+    );
+
+    expect(response.status).toBe(429);
+    expect(limits.size).toBe(5_000);
+    expect(limits.has(sentinel)).toBe(true);
   });
 });

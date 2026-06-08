@@ -3,11 +3,14 @@
 import { useMemo, useState } from "react";
 import {
   adminCustomers,
+  adminFulfillmentOrderStatus,
+  adminFulfillmentStatuses,
   adminOrders,
   auditEvents,
   formatCurrency,
   type AdminAuditEvent,
   type AdminCustomer,
+  type AdminFulfillmentStatus,
   type AdminOrder,
 } from "./admin-data";
 import { StatusPill } from "./admin-ui";
@@ -38,11 +41,11 @@ export function OrdersTable({ initialOrders = adminOrders }: { initialOrders?: A
     return orders.filter((order) => !needle || `${order.id} ${order.customer} ${order.status} ${order.fulfillment}`.toLowerCase().includes(needle));
   }, [orders, query]);
 
-  async function updateFulfillment(orderId: string, fulfillment: string) {
+  async function updateFulfillment(orderId: string, fulfillment: AdminFulfillmentStatus) {
     const previous = orders;
     setOrderError(null);
     setOrders((current) => current.map((order) => order.recordId === orderId ? { ...order, fulfillment } : order));
-    const status = fulfillment === "Delivered" ? "FULFILLED" : fulfillment === "Cancelled" ? "CANCELLED" : fulfillment === "Unfulfilled" ? "PLACED" : "PROCESSING";
+    const status = adminFulfillmentOrderStatus[fulfillment];
     try {
       const response = await fetch(`/api/admin/orders/${orderId}`, {
         method: "PATCH",
@@ -84,10 +87,11 @@ export function OrdersTable({ initialOrders = adminOrders }: { initialOrders?: A
                     <span className="sr-only">Fulfillment for {order.id}</span>
                     <select
                       className="min-w-36 appearance-none border-b border-[#aaa69c] bg-transparent py-2 pr-7 text-[10px] font-semibold uppercase tracking-[0.12em] outline-none focus:border-[#777342]"
-                      onChange={(event) => void updateFulfillment(order.recordId, event.target.value)}
+                      disabled={order.fulfillment === "Cancelled"}
+                      onChange={(event) => void updateFulfillment(order.recordId, event.target.value as AdminFulfillmentStatus)}
                       value={order.fulfillment}
                     >
-                      <option>Unfulfilled</option><option>Processing</option><option>Ready</option><option>Shipped</option><option>Delivered</option><option>Cancelled</option>
+                      {adminFulfillmentStatuses.map((status) => <option key={status}>{status}</option>)}
                     </select>
                     <AdminIcon className="pointer-events-none absolute right-0 top-1/2 h-4 w-4 -translate-y-1/2" name="chevron" />
                   </label>

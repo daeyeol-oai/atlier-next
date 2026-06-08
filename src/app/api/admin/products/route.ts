@@ -3,6 +3,10 @@ import { z } from "zod";
 import { assertSameOrigin } from "@/lib/auth/request";
 import { jsonError } from "@/lib/auth/response";
 import { requireRole } from "@/lib/auth/session";
+import {
+  adminProductCategories,
+  adminProductCategorySlug,
+} from "@/lib/catalog/admin-product";
 import { createProductDraft, listProducts } from "@/lib/db/products";
 
 export const runtime = "nodejs";
@@ -21,7 +25,7 @@ const localizedCopySchema = z.object({
 
 const draftSchema = z.object({
   sku: z.string().trim().min(3).max(40),
-  category: z.string().trim().min(2).max(80),
+  category: z.enum(adminProductCategories),
   material: z.string().trim().min(2).max(240),
   finish: z.string().trim().min(2).max(120),
   dimensions: z.string().trim().min(3).max(180),
@@ -59,7 +63,7 @@ export async function POST(request: Request) {
     const product = createProductDraft({
       slug: uniqueSlug(body.draft.translations.en.name),
       sku: body.draft.sku,
-      categorySlug: categorySlug(body.draft.category),
+      categorySlug: adminProductCategorySlug(body.draft.category),
       priceCents: body.draft.price * 100,
       currency: "USD",
       stock: body.draft.stock,
@@ -69,7 +73,7 @@ export async function POST(request: Request) {
         leadTime: `${body.draft.leadTimeWeeks} weeks`,
       },
       materials: body.draft.material.split(",").map((value) => value.trim()).filter(Boolean),
-      aiGenerated: true,
+      aiGenerated: Boolean(body.generationJobIds?.length),
       aiPrompt: body.prompt ?? null,
       aiGenerationJobIds: body.generationJobIds ?? [],
       createdBy: user.id,
@@ -111,11 +115,6 @@ function translationInput(copy: z.infer<typeof localizedCopySchema>) {
     leadTime: copy.leadTime,
     care: copy.care,
   };
-}
-
-function categorySlug(category: string) {
-  const normalized = category.trim().toLowerCase();
-  return normalized === "accessories" ? "objects" : normalized;
 }
 
 function uniqueSlug(name: string) {

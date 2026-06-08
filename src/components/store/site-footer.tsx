@@ -13,7 +13,7 @@ export function SiteFooter({ locale }: { locale: StoreLocale }) {
         </Link>
         <p>{copy.footerNote}</p>
       </div>
-      <nav aria-label="Footer navigation">
+      <nav aria-label={copy.footerNavigation}>
         <Link href={storePath(locale, "/shop")}>{copy.footerShop}</Link>
         <Link href={storePath(locale, "/account")}>{copy.footerHelp}</Link>
         <Link href={storePath(locale, "/journal")}>{copy.footerAbout}</Link>

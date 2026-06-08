@@ -2,7 +2,11 @@ import "server-only";
 
 import { Agent, run } from "@openai/agents";
 import { z } from "zod";
-import { DELEGATE_REASONING_EFFORT, OPENAI_MODELS } from "@/lib/ai/models";
+import {
+  DELEGATE_REASONING_EFFORT,
+  OPENAI_MODELS,
+  PRIVATE_REASONING_MODEL_SETTINGS,
+} from "@/lib/ai/models";
 import { isOpenAIDemoMode } from "@/lib/ai/openai";
 import type { ProductRecord } from "@/lib/db/types";
 import type { StoreLocale } from "@/lib/store/types";
@@ -126,13 +130,13 @@ export async function runGpt55Delegate(input: {
     ].join("\n"),
     tools,
     modelSettings: {
+      ...PRIVATE_REASONING_MODEL_SETTINGS,
       reasoning: {
         effort:
           request.urgency === "thorough" ? "high" : DELEGATE_REASONING_EFFORT,
       },
       text: { verbosity: request.urgency === "thorough" ? "medium" : "low" },
       parallelToolCalls: false,
-      store: false,
     },
   });
 
@@ -231,9 +235,9 @@ export async function createComparisonNarrative(input: {
       "Write in the requested locale.",
     ].join("\n"),
     modelSettings: {
+      ...PRIVATE_REASONING_MODEL_SETTINGS,
       reasoning: { effort: "medium" },
       text: { verbosity: "low" },
-      store: false,
     },
   });
 

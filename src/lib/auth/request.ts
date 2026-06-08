@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 
 const MAX_AUTH_RATE_LIMIT_KEYS = 5_000;
 
@@ -9,12 +10,11 @@ function trustsForwardedHeaders() {
 }
 
 function clientAddress(request: Request) {
-  if (!trustsForwardedHeaders()) return "direct";
-  return (
+  if (!trustsForwardedHeaders()) return null;
+  const candidate =
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip")?.trim() ||
-    "proxy-unknown"
-  );
+    request.headers.get("x-real-ip")?.trim();
+  return candidate && isIP(candidate) ? candidate : null;
 }
 
 export function assertSameOrigin(request: Request): void {
@@ -96,8 +96,8 @@ export function enforceAuthRateLimit(
   const windowMs = options.windowMs ?? 15 * 60 * 1_000;
   const now = Date.now();
   const principal = options.principal?.trim().toLowerCase();
+  const address = clientAddress(request);
   const keys = [
-    `${action}:address:${clientAddress(request)}`,
     ...(principal
       ? [
           `${action}:principal:${createHash("sha256")
@@ -105,7 +105,16 @@ export function enforceAuthRateLimit(
             .digest("hex")}`,
         ]
       : []),
+    ...(address ? [`${action}:address:${address}`] : []),
   ];
+  pruneAuthRateLimits(now);
+  const newKeyCount = keys.reduce(
+    (count, key) => count + (authRateLimits.has(key) ? 0 : 1),
+    0,
+  );
+  if (authRateLimits.size + newKeyCount > MAX_AUTH_RATE_LIMIT_KEYS) {
+    throw new RequestValidationError("Too many attempts. Try again in a few minutes.", 429);
+  }
   for (const key of keys) {
     const current = authRateLimits.get(key);
     if (current && current.resetAt > now && current.count >= limit) {
@@ -120,15 +129,11 @@ export function enforceAuthRateLimit(
       current.count += 1;
     }
   }
-  if (authRateLimits.size > MAX_AUTH_RATE_LIMIT_KEYS) {
-    for (const [key, entry] of authRateLimits) {
-      if (entry.resetAt <= now) authRateLimits.delete(key);
-    }
-    while (authRateLimits.size > MAX_AUTH_RATE_LIMIT_KEYS) {
-      const oldest = authRateLimits.keys().next().value as string | undefined;
-      if (!oldest) break;
-      authRateLimits.delete(oldest);
-    }
+}
+
+function pruneAuthRateLimits(now: number) {
+  for (const [key, entry] of authRateLimits) {
+    if (entry.resetAt <= now) authRateLimits.delete(key);
   }
 }
 

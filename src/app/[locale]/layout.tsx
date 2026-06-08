@@ -3,28 +3,9 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { StoreShell } from "@/components/store/store-shell";
 import "@/components/store/storefront.css";
+import { messageCatalog } from "@/lib/catalog/messages";
 import { isStoreLocale } from "@/lib/store/locale";
-import { STORE_LOCALES, type StoreLocale } from "@/lib/store/types";
-
-const localeMetadata: Record<
-  StoreLocale,
-  { title: string; description: string }
-> = {
-  en: {
-    title: "Furniture for considered rooms",
-    description:
-      "A quiet collection of enduring furniture, honest materials and useful objects.",
-  },
-  ko: {
-    title: "사려 깊은 공간을 위한 가구",
-    description:
-      "오래 쓰는 가구와 정직한 소재, 일상에 꼭 필요한 오브제를 소개합니다.",
-  },
-  zh: {
-    title: "为从容空间而作的家具",
-    description: "甄选经久耐用的家具、诚实材质与真正有用的日常物件。",
-  },
-};
+import { STORE_LOCALES } from "@/lib/store/types";
 
 export async function generateMetadata({
   params,
@@ -33,19 +14,19 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params;
   if (!isStoreLocale(locale)) return {};
-  const copy = localeMetadata[locale];
+  const copy = messageCatalog[locale].metadata;
 
   return {
     title: {
-      default: copy.title,
+      default: copy.homeTitle,
       template: "%s — ATLIER",
     },
-    description: copy.description,
+    description: copy.siteDescription,
     alternates: {
       languages: {
         en: "/en",
         ko: "/ko",
-        zh: "/zh",
+        "zh-CN": "/zh",
       },
     },
   };

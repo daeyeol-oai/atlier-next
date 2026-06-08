@@ -3,9 +3,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { getDb, withTransaction } from "@/lib/db/client";
 import { recordAuditEvent } from "@/lib/db/admin";
 import {
-  linkAiGenerationJobs,
   resetLinkedAiGenerationJobs,
   reviewLinkedAiGenerationJobs,
+  syncAiGenerationJobsForProduct,
 } from "@/lib/db/ai-generation";
 import {
   supportedLocales,
@@ -51,6 +51,18 @@ export interface UpdateProductDraftInput {
   images?: ProductImageInput[];
 }
 
+export interface ProductReviewChecks {
+  accuracy: boolean;
+  localization: boolean;
+  images: boolean;
+  pricing: boolean;
+}
+
+export interface ProductReviewReadiness {
+  ready: boolean;
+  issues: string[];
+}
+
 export function createProductDraft(
   input: CreateProductDraftInput,
   db: DatabaseSync = getDb(),
@@ -87,7 +99,15 @@ export function createProductDraft(
       );
     replaceTranslations(id, input.translations, transaction);
     replaceImages(id, input.images ?? [], transaction);
-    linkAiGenerationJobs(input.aiGenerationJobIds ?? [], id, input.createdBy, transaction);
+    syncAiGenerationJobsForProduct(
+      {
+        ids: input.aiGenerationJobIds ?? [],
+        entityId: id,
+        createdBy: input.createdBy,
+        selectedImageUrls: (input.images ?? []).map((image) => image.url),
+      },
+      transaction,
+    );
     recordAuditEvent(
       {
         actorUserId: input.createdBy,
@@ -125,7 +145,7 @@ export function updateProductDraft(
         `UPDATE products SET slug = ?, sku = ?, category_id = ?, price_cents = ?, currency = ?,
            stock = ?, dimensions_json = ?, materials_json = ?, featured = ?, status = 'DRAFT',
            ai_review_status = 'PENDING', review_notes = NULL, reviewed_by = NULL,
-           published_at = NULL, updated_at = ?
+           review_attestation_json = NULL, reviewed_at = NULL, published_at = NULL, updated_at = ?
          WHERE id = ?`,
       )
       .run(
@@ -149,7 +169,19 @@ export function updateProductDraft(
       );
     if (patch.translations) upsertTranslations(id, patch.translations, transaction);
     if (patch.images) replaceImages(id, patch.images, transaction);
-    linkAiGenerationJobs(patch.aiGenerationJobIds ?? [], id, actorUserId, transaction);
+    const selectedImageUrls = transaction
+      .prepare("SELECT url FROM product_images WHERE product_id = ?")
+      .all(id)
+      .map((row) => row.url as string);
+    syncAiGenerationJobsForProduct(
+      {
+        ids: patch.aiGenerationJobIds ?? [],
+        entityId: id,
+        createdBy: actorUserId,
+        selectedImageUrls,
+      },
+      transaction,
+    );
     resetLinkedAiGenerationJobs(id, transaction);
     recordAuditEvent(
       {
@@ -174,40 +206,77 @@ export function submitProductForReview(
   actorUserId?: string,
   db: DatabaseSync = getDb(),
 ): ProductRecord | null {
-  const result = db.prepare(
-    `UPDATE products SET status = 'IN_REVIEW', ai_review_status = 'PENDING', updated_at = ?
-     WHERE id = ? AND status = 'DRAFT'`,
-  ).run(new Date().toISOString(), id);
-  if (!result.changes) return null;
-  recordAuditEvent(
-    { actorUserId, action: "product.review.submitted", entityType: "product", entityId: id },
-    db,
-  );
-  return getProductById(id, "en", db);
+  return withTransaction((transaction) => {
+    const readiness = getProductReviewReadiness(id, transaction);
+    if (!readiness.ready) return null;
+    const result = transaction.prepare(
+      `UPDATE products SET status = 'IN_REVIEW', ai_review_status = 'PENDING',
+       review_attestation_json = NULL, reviewed_at = NULL, updated_at = ?
+       WHERE id = ? AND status = 'DRAFT'`,
+    ).run(new Date().toISOString(), id);
+    if (!result.changes) return null;
+    recordAuditEvent(
+      {
+        actorUserId,
+        action: "product.review.submitted",
+        entityType: "product",
+        entityId: id,
+        metadata: { readinessVerified: true },
+      },
+      transaction,
+    );
+    return getProductById(id, "en", transaction);
+  }, db);
 }
 
 export function reviewProduct(
   id: string,
-  input: { decision: Exclude<ReviewStatus, "PENDING">; notes?: string; reviewerId: string },
+  input: {
+    decision: Exclude<ReviewStatus, "PENDING">;
+    notes?: string;
+    reviewerId: string;
+    checks?: ProductReviewChecks;
+  },
   db: DatabaseSync = getDb(),
 ): ProductRecord | null {
-  const result = db.prepare(
-    `UPDATE products SET ai_review_status = ?, review_notes = ?, reviewed_by = ?, updated_at = ?
-     WHERE id = ? AND status = 'IN_REVIEW'`,
-  ).run(input.decision, input.notes ?? null, input.reviewerId, new Date().toISOString(), id);
-  if (!result.changes) return null;
-  reviewLinkedAiGenerationJobs(id, input.decision, input.reviewerId, input.notes, db);
-  recordAuditEvent(
-    {
-      actorUserId: input.reviewerId,
-      action: `product.review.${input.decision.toLowerCase()}`,
-      entityType: "product",
-      entityId: id,
-      metadata: { notes: input.notes },
-    },
-    db,
-  );
-  return getProductById(id, "en", db);
+  return withTransaction((transaction) => {
+    if (
+      input.decision === "APPROVED" &&
+      (!allReviewChecksConfirmed(input.checks) || !getProductReviewReadiness(id, transaction).ready)
+    ) {
+      return null;
+    }
+    const reviewedAt = new Date().toISOString();
+    const attestation = input.decision === "APPROVED"
+      ? JSON.stringify({ version: 1, checks: input.checks, reviewerId: input.reviewerId, reviewedAt })
+      : null;
+    const result = transaction.prepare(
+      `UPDATE products SET ai_review_status = ?, review_notes = ?, reviewed_by = ?,
+       review_attestation_json = ?, reviewed_at = ?, updated_at = ?
+       WHERE id = ? AND status = 'IN_REVIEW'`,
+    ).run(
+      input.decision,
+      input.notes ?? null,
+      input.reviewerId,
+      attestation,
+      reviewedAt,
+      reviewedAt,
+      id,
+    );
+    if (!result.changes) return null;
+    reviewLinkedAiGenerationJobs(id, input.decision, input.reviewerId, input.notes, transaction);
+    recordAuditEvent(
+      {
+        actorUserId: input.reviewerId,
+        action: `product.review.${input.decision.toLowerCase()}`,
+        entityType: "product",
+        entityId: id,
+        metadata: { notes: input.notes, checks: input.checks },
+      },
+      transaction,
+    );
+    return getProductById(id, "en", transaction);
+  }, db);
 }
 
 export function publishProduct(
@@ -215,19 +284,37 @@ export function publishProduct(
   actorUserId: string,
   db: DatabaseSync = getDb(),
 ): ProductRecord | null {
-  const now = new Date().toISOString();
-  const result = db
-    .prepare(
-      `UPDATE products SET status = 'PUBLISHED', published_at = ?, updated_at = ?
-       WHERE id = ? AND ai_review_status = 'APPROVED' AND status = 'IN_REVIEW'`,
-    )
-    .run(now, now, id);
-  if (!result.changes) return null;
-  recordAuditEvent(
-    { actorUserId, action: "product.published", entityType: "product", entityId: id },
-    db,
-  );
-  return getProductById(id, "en", db);
+  return withTransaction((transaction) => {
+    const current = getRawProduct(id, transaction);
+    if (
+      !current ||
+      current.status !== "IN_REVIEW" ||
+      current.ai_review_status !== "APPROVED" ||
+      !hasCompleteStoredAttestation(current.review_attestation_json) ||
+      !getProductReviewReadiness(id, transaction).ready
+    ) {
+      return null;
+    }
+    const now = new Date().toISOString();
+    const result = transaction
+      .prepare(
+        `UPDATE products SET status = 'PUBLISHED', published_at = ?, updated_at = ?
+         WHERE id = ? AND ai_review_status = 'APPROVED' AND status = 'IN_REVIEW'`,
+      )
+      .run(now, now, id);
+    if (!result.changes) return null;
+    recordAuditEvent(
+      {
+        actorUserId,
+        action: "product.published",
+        entityType: "product",
+        entityId: id,
+        metadata: { readinessRevalidated: true },
+      },
+      transaction,
+    );
+    return getProductById(id, "en", transaction);
+  }, db);
 }
 
 export function archiveProduct(
@@ -235,19 +322,23 @@ export function archiveProduct(
   actorUserId: string,
   db: DatabaseSync = getDb(),
 ): ProductRecord | null {
-  const result = db
-    .prepare(
-      `UPDATE products SET status = 'ARCHIVED', ai_review_status = 'PENDING',
-       review_notes = NULL, reviewed_by = NULL, updated_at = ?
-       WHERE id = ? AND status != 'ARCHIVED'`,
-    )
-    .run(new Date().toISOString(), id);
-  if (!result.changes) return null;
-  recordAuditEvent(
-    { actorUserId, action: "product.archived", entityType: "product", entityId: id },
-    db,
-  );
-  return getProductById(id, "en", db);
+  return withTransaction((transaction) => {
+    const result = transaction
+      .prepare(
+        `UPDATE products SET status = 'ARCHIVED', ai_review_status = 'PENDING',
+         review_notes = NULL, reviewed_by = NULL, review_attestation_json = NULL,
+         reviewed_at = NULL, updated_at = ?
+         WHERE id = ? AND status != 'ARCHIVED'`,
+      )
+      .run(new Date().toISOString(), id);
+    if (!result.changes) return null;
+    resetLinkedAiGenerationJobs(id, transaction);
+    recordAuditEvent(
+      { actorUserId, action: "product.archived", entityType: "product", entityId: id },
+      transaction,
+    );
+    return getProductById(id, "en", transaction);
+  }, db);
 }
 
 export function restoreProductToDraft(
@@ -255,19 +346,121 @@ export function restoreProductToDraft(
   actorUserId: string,
   db: DatabaseSync = getDb(),
 ): ProductRecord | null {
-  const result = db
+  return withTransaction((transaction) => {
+    const result = transaction
+      .prepare(
+        `UPDATE products SET status = 'DRAFT', ai_review_status = 'PENDING',
+         review_notes = NULL, reviewed_by = NULL, review_attestation_json = NULL,
+         reviewed_at = NULL, published_at = NULL, updated_at = ?
+         WHERE id = ? AND status = 'ARCHIVED'`,
+      )
+      .run(new Date().toISOString(), id);
+    if (!result.changes) return null;
+    recordAuditEvent(
+      { actorUserId, action: "product.restored_to_draft", entityType: "product", entityId: id },
+      transaction,
+    );
+    return getProductById(id, "en", transaction);
+  }, db);
+}
+
+export function getProductReviewReadiness(
+  id: string,
+  db: DatabaseSync = getDb(),
+): ProductReviewReadiness {
+  const issues: string[] = [];
+  const product = db
     .prepare(
-      `UPDATE products SET status = 'DRAFT', ai_review_status = 'PENDING',
-       review_notes = NULL, reviewed_by = NULL, published_at = NULL, updated_at = ?
-       WHERE id = ? AND status = 'ARCHIVED'`,
+      `SELECT category_id, price_cents, stock, dimensions_json, materials_json, ai_generated
+       FROM products WHERE id = ?`,
     )
-    .run(new Date().toISOString(), id);
-  if (!result.changes) return null;
-  recordAuditEvent(
-    { actorUserId, action: "product.restored_to_draft", entityType: "product", entityId: id },
-    db,
+    .get(id) as
+    | {
+        category_id: string | null;
+        price_cents: number;
+        stock: number;
+        dimensions_json: string | null;
+        materials_json: string;
+        ai_generated: number;
+      }
+    | undefined;
+  if (!product) return { ready: false, issues: ["Product not found."] };
+
+  if (!product.category_id) issues.push("A catalog category is required.");
+  if (product.price_cents <= 0) issues.push("A positive price is required.");
+  if (product.stock < 0) issues.push("Inventory cannot be negative.");
+  if (!parseJson<unknown[]>(product.materials_json, []).some(nonEmptyString)) {
+    issues.push("At least one canonical material is required.");
+  }
+  const dimensions = parseJson<Record<string, unknown>>(product.dimensions_json, {});
+  if (!Object.keys(dimensions).length) issues.push("Canonical dimensions are required.");
+
+  const translations = db
+    .prepare(
+      `SELECT locale, name, short_description, description, story, material_json,
+              finish, dimensions, lead_time, care
+       FROM product_translations WHERE product_id = ?`,
+    )
+    .all(id) as Array<Record<string, unknown>>;
+  const requiredFields = [
+    "name",
+    "short_description",
+    "description",
+    "story",
+    "finish",
+    "dimensions",
+    "lead_time",
+    "care",
+  ] as const;
+  for (const locale of supportedLocales) {
+    const translation = translations.find((row) => row.locale === locale);
+    if (!translation) {
+      issues.push(`The ${locale} translation is missing.`);
+      continue;
+    }
+    if (requiredFields.some((field) => !nonEmptyString(translation[field]))) {
+      issues.push(`The ${locale} translation is incomplete.`);
+    }
+    const materials = parseJson<unknown[]>(
+      typeof translation.material_json === "string" ? translation.material_json : null,
+      [],
+    );
+    if (!materials.some(nonEmptyString)) {
+      issues.push(`The ${locale} material description is missing.`);
+    }
+  }
+
+  const images = db
+    .prepare("SELECT url, alt_en, alt_ko, alt_zh FROM product_images WHERE product_id = ?")
+    .all(id) as Array<Record<string, unknown>>;
+  if (!images.length) {
+    issues.push("At least one product image is required.");
+  } else if (
+    images.some((image) =>
+      [image.url, image.alt_en, image.alt_ko, image.alt_zh].some((value) => !nonEmptyString(value)),
+    )
+  ) {
+    issues.push("Every product image needs English, Korean, and Chinese alternative text.");
+  }
+
+  if (product.ai_generated) {
+    const provenance = db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM ai_generation_jobs
+         WHERE entity_id = ? AND entity_type IN ('product_draft', 'product_image')`,
+      )
+      .get(id) as { count: number };
+    if (!Number(provenance.count)) issues.push("AI generation provenance is required.");
+  }
+  return { ready: issues.length === 0, issues };
+}
+
+export function allReviewChecksConfirmed(
+  checks: ProductReviewChecks | undefined,
+): checks is ProductReviewChecks {
+  return Boolean(
+    checks?.accuracy && checks.localization && checks.images && checks.pricing,
   );
-  return getProductById(id, "en", db);
 }
 
 export function getProductById(
@@ -408,6 +601,20 @@ function mapProduct(
 
 function getRawProduct(id: string, db: DatabaseSync) {
   return db.prepare("SELECT * FROM products WHERE id = ?").get(id);
+}
+
+function hasCompleteStoredAttestation(value: unknown): boolean {
+  if (typeof value !== "string" || !value) return false;
+  try {
+    const parsed = JSON.parse(value) as { checks?: ProductReviewChecks };
+    return allReviewChecksConfirmed(parsed.checks);
+  } catch {
+    return false;
+  }
+}
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function getCategoryId(slug: string, db: DatabaseSync): string {

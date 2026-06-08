@@ -17,6 +17,7 @@ import { getProductById } from "@/lib/db/products";
 import type { CartIdentity, SessionUser } from "@/lib/db/types";
 import { getUserById, updateUserLocale } from "@/lib/db/users";
 import { createImprovementSubmission } from "@/lib/github/improvements";
+import type { StoreLocale } from "@/lib/store/types";
 import { createComparisonNarrative, type DelegateRequest, type DelegateResult } from "./delegate";
 import { enforceAssistantRateLimit } from "./rate-limit";
 import { createComparisonReport } from "./artifacts/comparison";
@@ -59,6 +60,40 @@ export type ServerAssistantEnvironment = {
     request: DelegateRequest;
     context: AssistantToolContext;
   }) => Promise<DelegateResult>;
+};
+
+const artifactToolCopy: Record<
+  StoreLocale,
+  {
+    decisionPriorities: (priorities: string[]) => string;
+    comparisonBrief: string;
+    confirmFit: string;
+    invoiceNote: string;
+  }
+> = {
+  en: {
+    decisionPriorities: (priorities) =>
+      `Decision priorities: ${priorities.join(", ")}.`,
+    comparisonBrief:
+      "A factual comparison using the current catalog and the shopper's conversation context.",
+    confirmFit: "Confirm fit against the room plan.",
+    invoiceNote: "Mock payment record. No real payment processor was used.",
+  },
+  ko: {
+    decisionPriorities: (priorities) =>
+      `의사결정 우선순위: ${priorities.join(", ")}.`,
+    comparisonBrief:
+      "현재 카탈로그와 고객의 대화 맥락을 바탕으로 한 사실 중심 비교입니다.",
+    confirmFit: "공간 배치도에 맞는지 확인하세요.",
+    invoiceNote: "목업 결제 기록입니다. 실제 결제 처리기는 사용되지 않았습니다.",
+  },
+  zh: {
+    decisionPriorities: (priorities) =>
+      `决策重点：${priorities.join("、")}。`,
+    comparisonBrief: "基于当前商品目录和顾客对话背景的客观对比。",
+    confirmFit: "请根据空间布局确认是否合适。",
+    invoiceNote: "这是模拟付款记录，未使用真实支付处理服务。",
+  },
 };
 
 function resultMode() {
@@ -430,6 +465,7 @@ export function createServerAssistantToolTransport(
 
       case "generate_comparison_report": {
         const args = generateComparisonReportInputSchema.parse(request.arguments);
+        const copy = artifactToolCopy[args.locale];
         const products = args.productIds.flatMap((id) => {
           const product = getProductById(id, args.locale);
           if (!product) return [];
@@ -472,8 +508,8 @@ export function createServerAssistantToolTransport(
           createdAt: new Date().toISOString(),
           currency: products[0]?.currency ?? "USD",
           brief: args.priorities.length
-            ? `Decision priorities: ${args.priorities.join(", ")}.`
-            : "A factual comparison using the current catalog and the shopper's conversation context.",
+            ? copy.decisionPriorities(args.priorities)
+            : copy.comparisonBrief,
           candidates: products.map((product) => {
             const candidate = narrativeById.get(product.id);
             return {
@@ -483,12 +519,13 @@ export function createServerAssistantToolTransport(
               materials: product.materials,
               strengths: candidate?.strengths ?? [],
               tradeoffs: candidate?.tradeoffs ?? [],
-              bestFor: candidate?.bestFor ?? "Confirm fit against the room plan.",
+              bestFor: candidate?.bestFor ?? copy.confirmFit,
             };
           }),
           recommendation: narrative.recommendation,
           caveats: narrative.caveats,
           format: args.format,
+          locale: args.locale,
         });
         const stored = await persistGeneratedArtifact({
           artifact,
@@ -542,7 +579,8 @@ export function createServerAssistantToolTransport(
           shippingCents: order.shippingCents,
           taxCents: order.taxCents,
           includeTaxBreakdown: args.includeTaxBreakdown,
-          notes: "Mock payment record. No real payment processor was used.",
+          notes: artifactToolCopy[args.locale].invoiceNote,
+          locale: args.locale,
         });
         const stored = await persistGeneratedArtifact({
           artifact,

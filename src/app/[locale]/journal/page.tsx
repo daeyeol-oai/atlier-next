@@ -3,9 +3,19 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "@phosphor-icons/react/ssr";
 import { normalizeStoreLocale, storePath } from "@/lib/store/locale";
+import { getStorePageMetadata } from "@/lib/store/metadata";
 import type { StoreLocale } from "@/lib/store/types";
 
-export const metadata: Metadata = { title: "Journal" };
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  return getStorePageMetadata(
+    normalizeStoreLocale((await params).locale),
+    "journal",
+  );
+}
 
 const journalCopy: Record<
   StoreLocale,

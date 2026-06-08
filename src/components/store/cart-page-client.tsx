@@ -22,7 +22,7 @@ export function CartPageClient({
   if (!hydrated) {
     return (
       <main className="qm-commerce-page">
-        <div className="qm-loading-rule" aria-label="Loading cart" />
+        <div className="qm-loading-rule" aria-label={copy.loadingCart} />
       </main>
     );
   }

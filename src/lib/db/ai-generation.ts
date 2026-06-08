@@ -99,6 +99,72 @@ export function linkAiGenerationJobs(
   return Number(result.changes);
 }
 
+export function syncAiGenerationJobsForProduct(
+  input: {
+    ids: string[];
+    entityId: string;
+    createdBy?: string | null;
+    selectedImageUrls: string[];
+  },
+  db: DatabaseSync = getDb(),
+): number {
+  const selectedImageUrls = new Set(input.selectedImageUrls);
+  const linkedImages = db
+    .prepare(
+      `SELECT id, output_json FROM ai_generation_jobs
+       WHERE entity_id = ? AND entity_type = 'product_image'`,
+    )
+    .all(input.entityId) as Array<{ id: string; output_json: string | null }>;
+  const unlink = db.prepare(
+    `UPDATE ai_generation_jobs
+     SET entity_id = NULL, status = 'READY_FOR_REVIEW', review_notes = NULL,
+         reviewed_by = NULL, updated_at = ?
+     WHERE id = ? AND entity_id = ?`,
+  );
+  let changes = 0;
+  for (const job of linkedImages) {
+    const url = generatedImageUrl(job.output_json);
+    if (url && selectedImageUrls.has(url)) continue;
+    changes += Number(unlink.run(new Date().toISOString(), job.id, input.entityId).changes);
+  }
+
+  const ids = [...new Set(input.ids.filter(Boolean))];
+  if (!ids.length) return changes;
+  const placeholders = ids.map(() => "?").join(", ");
+  const candidates = db
+    .prepare(
+      `SELECT id, entity_type, entity_id, created_by, output_json
+       FROM ai_generation_jobs WHERE id IN (${placeholders})`,
+    )
+    .all(...ids) as Array<{
+      id: string;
+      entity_type: string;
+      entity_id: string | null;
+      created_by: string | null;
+      output_json: string | null;
+    }>;
+  const link = db.prepare(
+    `UPDATE ai_generation_jobs
+     SET entity_id = ?, status = 'READY_FOR_REVIEW', review_notes = NULL,
+         reviewed_by = NULL, updated_at = ?
+     WHERE id = ? AND (entity_id IS NULL OR entity_id = ?)`,
+  );
+  for (const job of candidates) {
+    if (input.createdBy && job.created_by !== input.createdBy) continue;
+    if (job.entity_id && job.entity_id !== input.entityId) continue;
+    if (job.entity_type === "product_image") {
+      const url = generatedImageUrl(job.output_json);
+      if (!url || !selectedImageUrls.has(url)) continue;
+    } else if (job.entity_type !== "product_draft") {
+      continue;
+    }
+    changes += Number(
+      link.run(input.entityId, new Date().toISOString(), job.id, input.entityId).changes,
+    );
+  }
+  return changes;
+}
+
 export function reviewLinkedAiGenerationJobs(
   entityId: string,
   decision: "APPROVED" | "REJECTED",
@@ -156,4 +222,10 @@ function parseJson(value: string | null) {
   } catch {
     return null;
   }
+}
+
+function generatedImageUrl(value: string | null): string | null {
+  const output = parseJson(value);
+  if (!output || typeof output !== "object" || !("url" in output)) return null;
+  return typeof output.url === "string" ? output.url : null;
 }

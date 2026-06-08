@@ -1,4 +1,9 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
+import {
+  DOCUMENT_LOCALE_HEADER,
+  getDocumentLanguageTag,
+} from "@/lib/store/document-locale";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,13 +22,18 @@ export const viewport: Viewport = {
   themeColor: "#f3f0e9",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const requestHeaders = await headers();
+  const documentLanguage = getDocumentLanguageTag(
+    requestHeaders.get(DOCUMENT_LOCALE_HEADER),
+  );
+
   return (
-    <html lang="en">
+    <html lang={documentLanguage}>
       <body>{children}</body>
     </html>
   );

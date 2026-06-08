@@ -51,23 +51,19 @@ describe("public product visibility", () => {
         categorySlug: "storage",
         priceCents: 145_000,
         stock: 2,
+        dimensions: { display: "W 110 × D 34 × H 78 cm", finish: "Natural oil", leadTime: "4 weeks" },
         materials: ["Oak"],
-        aiGenerated: true,
+        aiGenerated: false,
         createdBy: adminId,
         translations: {
-          en: {
-            name: "Visibility Test Console",
-            description: "A narrow oak console used to verify storefront visibility.",
-          },
-          ko: {
-            name: "공개 상태 테스트 콘솔",
-            description: "스토어 공개 상태를 검증하기 위한 폭이 좁은 오크 콘솔입니다.",
-          },
-          zh: {
-            name: "可见性测试玄关桌",
-            description: "一款用于验证商店可见状态的窄型橡木玄关桌。",
-          },
+          en: reviewableCopy("Visibility Test Console", "A narrow oak console used to verify storefront visibility.", "Oak", "Natural oil", "W 110 × D 34 × H 78 cm", "4 weeks", "Use a dry cloth."),
+          ko: reviewableCopy("공개 상태 테스트 콘솔", "스토어 공개 상태를 검증하기 위한 폭이 좁은 오크 콘솔입니다.", "오크", "내추럴 오일", "너비 110 × 깊이 34 × 높이 78 cm", "4주", "마른 천으로 닦으세요."),
+          zh: reviewableCopy("可见性测试玄关桌", "一款用于验证商店可见状态的窄型橡木玄关桌。", "橡木", "天然木蜡油", "宽 110 × 深 34 × 高 78 cm", "4 周", "使用干布擦拭。"),
         },
+        images: [{
+          url: "/images/test-console.png",
+          alt: { en: "Oak console", ko: "오크 콘솔", zh: "橡木玄关桌" },
+        }],
       },
       db,
     );
@@ -78,7 +74,11 @@ describe("public product visibility", () => {
     expect(
       reviewProduct(
         product.id,
-        { decision: "APPROVED", reviewerId: adminId },
+        {
+          decision: "APPROVED",
+          reviewerId: adminId,
+          checks: { accuracy: true, localization: true, images: true, pricing: true },
+        },
         db,
       )?.reviewStatus,
     ).toBe("APPROVED");
@@ -105,3 +105,25 @@ describe("public product visibility", () => {
     expect((await request(slug)).status).toBe(404);
   });
 });
+
+function reviewableCopy(
+  name: string,
+  description: string,
+  material: string,
+  finish: string,
+  dimensions: string,
+  leadTime: string,
+  care: string,
+) {
+  return {
+    name,
+    shortDescription: description,
+    description,
+    story: `${description} Reviewed studio story.`,
+    material: [material],
+    finish,
+    dimensions,
+    leadTime,
+    care,
+  };
+}

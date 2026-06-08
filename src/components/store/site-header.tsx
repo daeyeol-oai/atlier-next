@@ -41,11 +41,11 @@ export function SiteHeader({ locale }: { locale: StoreLocale }) {
 
   return (
     <header className="qm-header">
-      <Link className="qm-wordmark" href={storePath(locale)} aria-label="ATLIER home">
+      <Link className="qm-wordmark" href={storePath(locale)} aria-label={copy.homeLabel}>
         ATLIER
       </Link>
 
-      <nav className="qm-primary-nav" aria-label="Primary navigation">
+      <nav className="qm-primary-nav" aria-label={copy.primaryNavigation}>
         {navigation.map(([label, href]) => (
           <Link href={href} key={`${label}-${href}`} onClick={() => setMenuOpen(false)}>
             {label}
@@ -54,7 +54,7 @@ export function SiteHeader({ locale }: { locale: StoreLocale }) {
       </nav>
 
       <div className="qm-utility-nav">
-        <div className="qm-language-switcher">
+        <nav className="qm-language-switcher" aria-label={copy.languageNavigation}>
           {STORE_LOCALES.map((item) => (
             <Link
               aria-current={item === locale ? "page" : undefined}
@@ -66,7 +66,7 @@ export function SiteHeader({ locale }: { locale: StoreLocale }) {
               {localeNames[item]}
             </Link>
           ))}
-        </div>
+        </nav>
         <Link href={storePath(locale, "/shop")} onClick={() => setMenuOpen(false)}>
           {copy.search}
         </Link>
@@ -93,7 +93,7 @@ export function SiteHeader({ locale }: { locale: StoreLocale }) {
 
       {menuOpen ? (
         <div className="qm-mobile-menu" id="mobile-store-menu">
-          <nav aria-label="Mobile navigation">
+          <nav aria-label={copy.mobileNavigation}>
             {navigation.map(([label, href]) => (
               <Link href={href} key={`${label}-${href}`} onClick={() => setMenuOpen(false)}>
                 {label}
@@ -111,7 +111,7 @@ export function SiteHeader({ locale }: { locale: StoreLocale }) {
               {copy.cart} ({cartCount})
             </Link>
           </div>
-          <div className="qm-mobile-languages">
+          <nav className="qm-mobile-languages" aria-label={copy.languageNavigation}>
             {STORE_LOCALES.map((item) => (
               <Link
                 aria-current={item === locale ? "page" : undefined}
@@ -122,7 +122,7 @@ export function SiteHeader({ locale }: { locale: StoreLocale }) {
                 {localeNames[item]}
               </Link>
             ))}
-          </div>
+          </nav>
         </div>
       ) : null}
     </header>

@@ -17,6 +17,13 @@ import {
 } from "@/lib/db/products";
 import { createUser } from "@/lib/db/users";
 
+const completedChecks = {
+  accuracy: true,
+  localization: true,
+  images: true,
+  pricing: true,
+} as const;
+
 describe("admin product workflow integrity", () => {
   let db: DatabaseSync;
   let adminId: string;
@@ -46,7 +53,7 @@ describe("admin product workflow integrity", () => {
     expect(
       reviewProduct(
         product.id,
-        { decision: "APPROVED", reviewerId: adminId, notes: "Too early" },
+        { decision: "APPROVED", reviewerId: adminId, notes: "Too early", checks: completedChecks },
         db,
       ),
     ).toBeNull();
@@ -64,7 +71,7 @@ describe("admin product workflow integrity", () => {
     expect(
       reviewProduct(
         product.id,
-        { decision: "APPROVED", reviewerId: adminId, notes: "Verified" },
+        { decision: "APPROVED", reviewerId: adminId, notes: "Verified", checks: completedChecks },
         db,
       ),
     ).not.toBeNull();
@@ -106,7 +113,12 @@ describe("admin product workflow integrity", () => {
     expect(
       reviewProduct(
         product.id,
-        { decision: "APPROVED", reviewerId: adminId, notes: "Output and edits verified" },
+        {
+          decision: "APPROVED",
+          reviewerId: adminId,
+          notes: "Output and edits verified",
+          checks: completedChecks,
+        },
         db,
       ),
     ).not.toBeNull();
@@ -129,6 +141,86 @@ describe("admin product workflow integrity", () => {
     });
   });
 
+  it("keeps discarded image provenance unlinked and unapproved", () => {
+    const selected = createAiGenerationJob(
+      {
+        entityType: "product_image",
+        model: "gpt-image-2",
+        prompt: "Selected hero image",
+        output: { url: "/api/media/selected.png" },
+        createdBy: adminId,
+      },
+      db,
+    );
+    const discarded = createAiGenerationJob(
+      {
+        entityType: "product_image",
+        model: "gpt-image-2",
+        prompt: "Discarded hero image",
+        output: { url: "/api/media/discarded.png" },
+        createdBy: adminId,
+      },
+      db,
+    );
+    const product = createProductDraft(
+      {
+        id: "prd_selected_provenance",
+        slug: "selected-provenance",
+        sku: "ATL-SELECTED-PROVENANCE",
+        categorySlug: "seating",
+        priceCents: 90_000,
+        dimensions: { display: "W 50 × D 50 × H 50 cm", finish: "Natural oil", leadTime: "4 weeks" },
+        materials: ["Oak"],
+        aiGenerated: true,
+        aiGenerationJobIds: [selected.id, discarded.id],
+        createdBy: adminId,
+        translations: {
+          en: localizedCopy("Oak", "Natural oil", "W 50 × D 50 × H 50 cm", "4 weeks", "Dry cloth"),
+          ko: localizedCopy("오크", "내추럴 오일", "너비 50 × 깊이 50 × 높이 50 cm", "4주", "마른 천으로 닦으세요"),
+          zh: localizedCopy("橡木", "天然木蜡油", "宽 50 × 深 50 × 高 50 cm", "4 周", "使用干布擦拭"),
+        },
+        images: [{
+          url: "/api/media/selected.png",
+          alt: { en: "Selected chair", ko: "선택한 의자", zh: "选定座椅" },
+        }],
+      },
+      db,
+    );
+
+    expect(getAiGenerationJob(selected.id, db)?.entityId).toBe(product.id);
+    expect(getAiGenerationJob(discarded.id, db)?.entityId).toBeNull();
+    expect(submitProductForReview(product.id, adminId, db)).not.toBeNull();
+    expect(reviewProduct(product.id, {
+      decision: "APPROVED",
+      reviewerId: adminId,
+      checks: completedChecks,
+    }, db)).not.toBeNull();
+    expect(getAiGenerationJob(selected.id, db)?.status).toBe("APPROVED");
+    expect(getAiGenerationJob(discarded.id, db)?.status).toBe("READY_FOR_REVIEW");
+  });
+
+  it("rejects incomplete review submissions and approvals without attestation", () => {
+    const product = createDraft("quality-gate", db, adminId);
+    expect(updateProductDraft(product.id, { images: [] }, adminId, db)).not.toBeNull();
+    expect(submitProductForReview(product.id, adminId, db)).toBeNull();
+
+    expect(updateProductDraft(product.id, {
+      images: [{
+        url: "/images/quality-gate.png",
+        alt: { en: "Quality gate", ko: "품질 검수", zh: "质量审核" },
+      }],
+    }, adminId, db)).not.toBeNull();
+    expect(submitProductForReview(product.id, adminId, db)).not.toBeNull();
+    expect(reviewProduct(product.id, { decision: "APPROVED", reviewerId: adminId }, db)).toBeNull();
+    expect(publishProduct(product.id, adminId, db)).toBeNull();
+  });
+
+  it("rolls back a workflow transition when its audit event cannot be recorded", () => {
+    const product = createDraft("atomic-submit", db, adminId);
+    expect(() => submitProductForReview(product.id, "missing-user", db)).toThrow();
+    expect(getProductById(product.id, "en", db)?.status).toBe("DRAFT");
+  });
+
   it("returns localized materials and specifications from SQLite", () => {
     const product = createProductDraft(
       {
@@ -137,13 +229,17 @@ describe("admin product workflow integrity", () => {
         sku: "ATL-LOCALIZED-SPECS",
         categorySlug: "seating",
         priceCents: 120_000,
-        aiGenerated: true,
+        aiGenerated: false,
         createdBy: adminId,
         translations: {
           en: localizedCopy("Oak", "Natural oil", "W 60 × D 60 × H 70 cm", "4 weeks", "Dry cloth"),
           ko: localizedCopy("솔리드 오크", "내추럴 오일", "너비 60 × 깊이 60 × 높이 70 cm", "4주", "마른 천으로 닦으세요"),
           zh: localizedCopy("实心橡木", "天然木蜡油", "宽 60 × 深 60 × 高 70 cm", "4 周", "使用干布擦拭"),
         },
+        images: [{
+          url: "/images/test-localized.png",
+          alt: { en: "Test product", ko: "테스트 상품", zh: "测试产品" },
+        }],
       },
       db,
     );
@@ -178,7 +274,9 @@ function createDraft(
       sku: `ATL-${suffix.toUpperCase()}`,
       categorySlug: "seating",
       priceCents: 90_000,
-      aiGenerated: true,
+      dimensions: { display: "W 50 × D 50 × H 50 cm", finish: "Natural oil", leadTime: "4 weeks" },
+      materials: ["Oak"],
+      aiGenerated: aiGenerationJobIds.length > 0,
       aiGenerationJobIds,
       createdBy: adminId,
       translations: {
@@ -186,6 +284,10 @@ function createDraft(
         ko: localizedCopy("오크", "내추럴 오일", "너비 50 × 깊이 50 × 높이 50 cm", "4주", "마른 천으로 닦으세요"),
         zh: localizedCopy("橡木", "天然木蜡油", "宽 50 × 深 50 × 高 50 cm", "4 周", "使用干布擦拭"),
       },
+      images: [{
+        url: `/images/test-${suffix}.png`,
+        alt: { en: "Test product", ko: "테스트 상품", zh: "测试产品" },
+      }],
     },
     db,
   );

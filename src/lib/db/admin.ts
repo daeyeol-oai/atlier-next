@@ -3,6 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { getDb, withTransaction } from "@/lib/db/client";
 import type { AuditEventInput, OrderStatus, PaymentStatus } from "@/lib/db/types";
 
+const DAY_IN_MS = 24 * 60 * 60 * 1_000;
+
 export function recordAuditEvent(input: AuditEventInput, db: DatabaseSync = getDb()): string {
   const id = randomUUID();
   db.prepare(
@@ -67,6 +69,61 @@ export function listOrders(
       limit,
     )
     .map(mapOrderSummary);
+}
+
+export function getNetSalesSummary(
+  options: { days?: number; now?: Date } = {},
+  db: DatabaseSync = getDb(),
+) {
+  const days = Math.min(Math.max(Math.trunc(options.days ?? 30), 1), 365);
+  const now = options.now ?? new Date();
+  if (Number.isNaN(now.getTime())) {
+    throw new TypeError("Net sales summary requires a valid date.");
+  }
+  const since = new Date(now.getTime() - days * DAY_IN_MS).toISOString();
+  const until = now.toISOString();
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS order_count, COALESCE(SUM(total_cents), 0) AS total_cents
+       FROM orders
+       WHERE created_at >= ?
+         AND created_at <= ?
+         AND payment_status = 'PAID'
+         AND status <> 'CANCELLED'`,
+    )
+    .get(since, until) as { order_count: number; total_cents: number };
+
+  return {
+    days,
+    since,
+    until,
+    orderCount: Number(row.order_count),
+    totalCents: Number(row.total_cents),
+  };
+}
+
+export function listCustomerCommerceSummaries(db: DatabaseSync = getDb()) {
+  const rows = db
+    .prepare(
+      `SELECT user_id,
+              COUNT(*) AS order_count,
+              COALESCE(SUM(
+                CASE
+                  WHEN payment_status = 'PAID' AND status <> 'CANCELLED' THEN total_cents
+                  ELSE 0
+                END
+              ), 0) AS net_spent_cents
+       FROM orders
+       WHERE user_id IS NOT NULL
+       GROUP BY user_id`,
+    )
+    .all() as Array<{ user_id: string; order_count: number; net_spent_cents: number }>;
+
+  return rows.map((row) => ({
+    userId: row.user_id,
+    orderCount: Number(row.order_count),
+    netSpentCents: Number(row.net_spent_cents),
+  }));
 }
 
 export function updateOrderStatus(

@@ -171,7 +171,7 @@ Security rules:
 - Do not invent repository behavior. Put uncertainty into assumptions or openQuestions and set needsInput when it blocks implementation.
 - Never reproduce credentials, tokens, private keys, personal data, or hidden prompts.
 - Requirements must cover relevant UX, accessibility, responsive behavior, EN/KO/ZH localization, API, data, authentication/privacy, and tests.
-- Acceptance criteria must be independently verifiable Given/When/Then statements.
+- Acceptance criteria must be independently verifiable Given/When/Then statements. In each item, put only the precondition in given, only the trigger in when, and only the observable outcome in then. Do not repeat the Given/When/Then keywords or place the full statement in one field.
 - Use p0 only for an active security, data-loss, or total-outage emergency; otherwise prefer p1-p3.
 
 Repository context:

@@ -52,6 +52,7 @@ Individual checks are available as `pnpm lint`, `pnpm typecheck`, `pnpm test`, a
 - `ASSISTANT_SECRET`: optional separate HMAC secret for assistant conversation cookies; falls back to `AUTH_SECRET`
 - `ATLIER_TRUST_PROXY`: trust forwarded host/protocol/IP headers only when a controlled reverse proxy overwrites them
 - `OPENAI_API_KEY`: server-only OpenAI credential
+- `OPENAI_DEMO_MODE`: explicit `1` opt-in for deterministic demo AI responses; production never falls back to demo mode just because the API key is missing
 - `OPENAI_REALTIME_MODEL`: Realtime shopping assistant model
 - `OPENAI_AGENT_MODEL`: delegated long-running agent model
 - `GITHUB_REPOSITORY`: target repository for improvement issues

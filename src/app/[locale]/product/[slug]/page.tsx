@@ -6,6 +6,7 @@ import { ProductActions } from "@/components/store/product-actions";
 import { ProductCard } from "@/components/store/product-card";
 import { storeCopy } from "@/lib/store/copy";
 import { formatPrice, normalizeStoreLocale, storePath } from "@/lib/store/locale";
+import { getStorePageMetadata } from "@/lib/store/metadata";
 import {
   getStorefrontProductBySlug,
   getStorefrontProducts,
@@ -21,9 +22,10 @@ export async function generateMetadata({
   const { locale: value, slug } = await params;
   const locale = normalizeStoreLocale(value);
   const product = getStorefrontProductBySlug(slug, locale);
+  const metadata = getStorePageMetadata(locale, "product", `/product/${slug}`);
   return product
-    ? { title: product.name, description: product.description }
-    : { title: "Product" };
+    ? { ...metadata, title: product.name, description: product.description }
+    : metadata;
 }
 
 export default async function ProductPage({
@@ -51,7 +53,7 @@ export default async function ProductPage({
 
   return (
     <main className="qm-product-page">
-      <nav className="qm-breadcrumb" aria-label="Breadcrumb">
+      <nav className="qm-breadcrumb" aria-label={copy.breadcrumb}>
         <Link href={storePath(locale, "/shop")}>{copy.footerShop}</Link>
         <span aria-hidden="true">/</span>
         <span>{product.name}</span>

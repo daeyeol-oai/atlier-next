@@ -736,6 +736,16 @@
   border-color: var(--qm-olive);
 }
 
+.qm-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.qm-button-dark:disabled:hover {
+  background: var(--qm-ink);
+  border-color: var(--qm-ink);
+}
+
 .qm-button-outline {
   background: transparent;
 }

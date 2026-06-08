@@ -59,7 +59,7 @@ export function CheckoutPageClient({
       });
       const data = (await response.json()) as { order?: MockOrder; error?: string };
       if (!response.ok || !data.order) {
-        throw new Error(data.error || "Unable to place the order.");
+        throw new Error(data.error || copy.unableToPlaceOrder);
       }
       completeOrder(data.order);
       idempotencyKey.current = null;
@@ -75,7 +75,7 @@ export function CheckoutPageClient({
       setError(
         checkoutError instanceof Error
           ? checkoutError.message
-          : "Unable to place the order.",
+          : copy.unableToPlaceOrder,
       );
       setSubmitting(false);
     }
@@ -84,7 +84,7 @@ export function CheckoutPageClient({
   if (!hydrated) {
     return (
       <main className="qm-commerce-page">
-        <div className="qm-loading-rule" aria-label="Loading checkout" />
+        <div className="qm-loading-rule" aria-label={copy.loadingCheckout} />
       </main>
     );
   }
@@ -152,11 +152,11 @@ export function CheckoutPageClient({
               <label>
                 <span>{copy.country}</span>
                 <select defaultValue="US" name="country" required>
-                  <option value="US">United States</option>
-                  <option value="KR">대한민국</option>
-                  <option value="CN">中国</option>
-                  <option value="JP">Japan</option>
-                  <option value="GB">United Kingdom</option>
+                  <option value="US">{copy.countryUnitedStates}</option>
+                  <option value="KR">{copy.countrySouthKorea}</option>
+                  <option value="CN">{copy.countryChina}</option>
+                  <option value="JP">{copy.countryJapan}</option>
+                  <option value="GB">{copy.countryUnitedKingdom}</option>
                 </select>
               </label>
             </div>

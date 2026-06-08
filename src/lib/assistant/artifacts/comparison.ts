@@ -1,5 +1,6 @@
 import "server-only";
 
+import { STORE_LOCALES, type StoreLocale } from "@/lib/store/types";
 import { PDFDocument, StandardFonts, rgb, type PDFPage } from "pdf-lib";
 import { z } from "zod";
 import { embedAtlierCjkFont } from "./font";
@@ -31,13 +32,97 @@ export const comparisonReportInputSchema = z.object({
   recommendation: z.string().min(1).max(1200),
   caveats: z.array(z.string().min(1).max(300)).max(10).default([]),
   format: z.enum(["html", "pdf"]).default("html"),
+  locale: z.enum(STORE_LOCALES).default("en"),
 });
 
 export type ComparisonReportInput = z.input<typeof comparisonReportInputSchema>;
 
-function money(value: number | undefined, currency: string) {
-  if (value === undefined) return "Not available";
-  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value / 100);
+type ComparisonCopy = {
+  documentLanguage: string;
+  numberLocale: string;
+  metadataTitle: string;
+  brand: string;
+  price: string;
+  materials: string;
+  bestFor: string;
+  strengths: string;
+  tradeoffs: string;
+  notAvailable: string;
+  notSpecified: string;
+  noneNoted: string;
+  recommendation: string;
+  caveats: string;
+  preparedBy: string;
+  prepared: string;
+};
+
+const comparisonCopy: Record<StoreLocale, ComparisonCopy> = {
+  en: {
+    documentLanguage: "en",
+    numberLocale: "en-US",
+    metadataTitle: "comparison",
+    brand: "ATLIER / COMPARISON",
+    price: "Price",
+    materials: "Materials",
+    bestFor: "Best for",
+    strengths: "Strengths",
+    tradeoffs: "Tradeoffs",
+    notAvailable: "Not available",
+    notSpecified: "Not specified",
+    noneNoted: "None noted",
+    recommendation: "Recommendation",
+    caveats: "Caveats",
+    preparedBy: "Prepared by the ATLIER shopping assistant",
+    prepared: "Prepared",
+  },
+  ko: {
+    documentLanguage: "ko",
+    numberLocale: "ko-KR",
+    metadataTitle: "비교",
+    brand: "ATLIER / 비교",
+    price: "가격",
+    materials: "소재",
+    bestFor: "추천 용도",
+    strengths: "장점",
+    tradeoffs: "고려 사항",
+    notAvailable: "정보 없음",
+    notSpecified: "미지정",
+    noneNoted: "없음",
+    recommendation: "추천",
+    caveats: "유의 사항",
+    preparedBy: "ATLIER 쇼핑 어시스턴트가 준비함",
+    prepared: "작성일",
+  },
+  zh: {
+    documentLanguage: "zh-CN",
+    numberLocale: "zh-CN",
+    metadataTitle: "对比",
+    brand: "ATLIER / 对比",
+    price: "价格",
+    materials: "材质",
+    bestFor: "适合",
+    strengths: "优势",
+    tradeoffs: "权衡",
+    notAvailable: "暂无",
+    notSpecified: "未注明",
+    noneNoted: "无",
+    recommendation: "推荐",
+    caveats: "注意事项",
+    preparedBy: "由 ATLIER 购物助手准备",
+    prepared: "制作日期",
+  },
+};
+
+function money(
+  value: number | undefined,
+  currency: string,
+  copy: ComparisonCopy,
+) {
+  if (value === undefined) return copy.notAvailable;
+  return new Intl.NumberFormat(copy.numberLocale, {
+    style: "currency",
+    currency,
+  }).format(value / 100);
 }
 
 function escapeHtml(value: string) {
@@ -53,33 +138,34 @@ function escapeHtml(value: string) {
   });
 }
 
-function htmlList(lines: string[]) {
+function htmlList(lines: string[], emptyLabel: string) {
   return lines.length
     ? `<ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>`
-    : "<p class=\"muted\">None noted</p>";
+    : `<p class="muted">${escapeHtml(emptyLabel)}</p>`;
 }
 
 function createHtml(data: z.output<typeof comparisonReportInputSchema>) {
+  const copy = comparisonCopy[data.locale];
   const cards = data.candidates
     .map(
       (candidate, index) => `<article class="candidate">
         <div class="number">0${index + 1}</div>
         <h2>${escapeHtml(candidate.name)}</h2>
         <dl>
-          <div><dt>Price</dt><dd>${escapeHtml(money(candidate.priceCents, data.currency))}</dd></div>
-          <div><dt>Materials</dt><dd>${escapeHtml(candidate.materials.join(", ") || "Not specified")}</dd></div>
-          <div><dt>Best for</dt><dd>${escapeHtml(candidate.bestFor)}</dd></div>
+          <div><dt>${escapeHtml(copy.price)}</dt><dd>${escapeHtml(money(candidate.priceCents, data.currency, copy))}</dd></div>
+          <div><dt>${escapeHtml(copy.materials)}</dt><dd>${escapeHtml(candidate.materials.join(", ") || copy.notSpecified)}</dd></div>
+          <div><dt>${escapeHtml(copy.bestFor)}</dt><dd>${escapeHtml(candidate.bestFor)}</dd></div>
         </dl>
         <div class="columns">
-          <section><h3>Strengths</h3>${htmlList(candidate.strengths)}</section>
-          <section><h3>Tradeoffs</h3>${htmlList(candidate.tradeoffs)}</section>
+          <section><h3>${escapeHtml(copy.strengths)}</h3>${htmlList(candidate.strengths, copy.noneNoted)}</section>
+          <section><h3>${escapeHtml(copy.tradeoffs)}</h3>${htmlList(candidate.tradeoffs, copy.noneNoted)}</section>
         </div>
       </article>`,
     )
     .join("");
 
   return `<!doctype html>
-<html lang="en">
+<html lang="${copy.documentLanguage}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -100,18 +186,19 @@ ul{margin:12px 0 0;padding-left:18px}.summary{display:grid;grid-template-columns
 </style>
 </head>
 <body><main>
-<div class="brand">ATLIER / COMPARISON</div>
+<div class="brand">${escapeHtml(copy.brand)}</div>
 <header><h1>${escapeHtml(data.title)}</h1><p>${escapeHtml(data.brief)}</p></header>
 ${cards}
-<section class="summary"><div><h2>Recommendation</h2><p>${escapeHtml(data.recommendation)}</p></div><div><h2>Caveats</h2>${htmlList(data.caveats)}</div></section>
-<footer>Prepared by the ATLIER shopping assistant · ${escapeHtml(data.createdAt.slice(0, 10))}</footer>
+<section class="summary"><div><h2>${escapeHtml(copy.recommendation)}</h2><p>${escapeHtml(data.recommendation)}</p></div><div><h2>${escapeHtml(copy.caveats)}</h2>${htmlList(data.caveats, copy.noneNoted)}</div></section>
+<footer>${escapeHtml(copy.preparedBy)} · ${escapeHtml(data.createdAt.slice(0, 10))}</footer>
 </main></body></html>`;
 }
 
 async function createPdf(data: z.output<typeof comparisonReportInputSchema>) {
+  const copy = comparisonCopy[data.locale];
   const pdf = await PDFDocument.create();
   const createdAt = new Date(data.createdAt);
-  pdf.setTitle(`ATLIER comparison - ${data.title}`);
+  pdf.setTitle(`ATLIER ${copy.metadataTitle} - ${data.title}`);
   pdf.setAuthor("ATLIER");
   pdf.setCreator("ATLIER Shopping Assistant");
   pdf.setProducer("ATLIER");
@@ -131,6 +218,7 @@ async function createPdf(data: z.output<typeof comparisonReportInputSchema>) {
       ...candidate.strengths,
       ...candidate.tradeoffs,
     ]),
+    ...Object.values(copy),
   ];
   const international = requiresInternationalFont(reportText, regular)
     ? await embedAtlierCjkFont(pdf)
@@ -144,7 +232,14 @@ async function createPdf(data: z.output<typeof comparisonReportInputSchema>) {
   const newPage = () => {
     page = pdf.addPage([595.28, 841.89]);
     y = 790;
-    page.drawText("ATLIER / COMPARISON", { x: 48, y, size: 9, font: bold, color: muted });
+    drawMixedText(page, copy.brand, {
+      x: 48,
+      y,
+      size: 9,
+      latin: bold,
+      international,
+      color: muted,
+    });
     y -= 30;
   };
   const ensure = (needed = 60) => {
@@ -198,34 +293,63 @@ async function createPdf(data: z.output<typeof comparisonReportInputSchema>) {
     paragraph(candidate.name, {
       size: 19,
     });
-    paragraph(`Price: ${money(candidate.priceCents, data.currency)}`);
-    paragraph(`Materials: ${candidate.materials.join(", ") || "Not specified"}`);
-    paragraph(`Best for: ${candidate.bestFor}`);
-    page.drawText("STRENGTHS", { x: 48, y, size: 8, font: bold, color: muted });
+    paragraph(`${copy.price}: ${money(candidate.priceCents, data.currency, copy)}`);
+    paragraph(`${copy.materials}: ${candidate.materials.join(", ") || copy.notSpecified}`);
+    paragraph(`${copy.bestFor}: ${candidate.bestFor}`);
+    drawMixedText(page, copy.strengths, {
+      x: 48,
+      y,
+      size: 8,
+      latin: bold,
+      international,
+      color: muted,
+    });
     y -= 16;
-    (candidate.strengths.length ? candidate.strengths : ["None noted"]).forEach((line) => paragraph(`- ${line}`, { indent: 8 }));
-    page.drawText("TRADEOFFS", { x: 48, y, size: 8, font: bold, color: muted });
+    (candidate.strengths.length ? candidate.strengths : [copy.noneNoted]).forEach((line) => paragraph(`- ${line}`, { indent: 8 }));
+    drawMixedText(page, copy.tradeoffs, {
+      x: 48,
+      y,
+      size: 8,
+      latin: bold,
+      international,
+      color: muted,
+    });
     y -= 16;
-    (candidate.tradeoffs.length ? candidate.tradeoffs : ["None noted"]).forEach((line) => paragraph(`- ${line}`, { indent: 8 }));
+    (candidate.tradeoffs.length ? candidate.tradeoffs : [copy.noneNoted]).forEach((line) => paragraph(`- ${line}`, { indent: 8 }));
     y -= 8;
     page.drawLine({ start: { x: 48, y }, end: { x: 547, y }, thickness: 0.5, color: rule });
     y -= 24;
   });
 
   ensure(180);
-  page.drawText("RECOMMENDATION", { x: 48, y, size: 8, font: bold, color: muted });
+  drawMixedText(page, copy.recommendation, {
+    x: 48,
+    y,
+    size: 8,
+    latin: bold,
+    international,
+    color: muted,
+  });
   y -= 19;
   paragraph(data.recommendation, { size: 11 });
-  page.drawText("CAVEATS", { x: 48, y, size: 8, font: bold, color: muted });
+  drawMixedText(page, copy.caveats, {
+    x: 48,
+    y,
+    size: 8,
+    latin: bold,
+    international,
+    color: muted,
+  });
   y -= 19;
-  (data.caveats.length ? data.caveats : ["None noted"]).forEach((line) => paragraph(`- ${line}`));
+  (data.caveats.length ? data.caveats : [copy.noneNoted]).forEach((line) => paragraph(`- ${line}`));
 
   for (const currentPage of pdf.getPages()) {
-    currentPage.drawText(`Prepared ${data.createdAt.slice(0, 10)}`, {
+    drawMixedText(currentPage, `${copy.prepared} ${data.createdAt.slice(0, 10)}`, {
       x: 48,
       y: 34,
       size: 7.5,
-      font: regular,
+      latin: regular,
+      international,
       color: muted,
     });
   }
@@ -259,6 +383,7 @@ export async function createComparisonReport(
       candidateCount: data.candidates.length,
       currency: data.currency,
       format: data.format,
+      locale: data.locale,
     },
   };
 }

@@ -5,6 +5,10 @@ import { assertSameOrigin } from "@/lib/auth/request";
 import { jsonError } from "@/lib/auth/response";
 import { requireRole } from "@/lib/auth/session";
 import {
+  adminProductCategories,
+  adminProductCategorySlug,
+} from "@/lib/catalog/admin-product";
+import {
   archiveProduct,
   getProductById,
   publishProduct,
@@ -31,7 +35,7 @@ const localizedCopySchema = z.object({
 const updateSchema = z.object({
   draft: z.object({
     sku: z.string().trim().min(3).max(40),
-    category: z.string().trim().min(2).max(80),
+    category: z.enum(adminProductCategories),
     material: z.string().trim().min(2).max(240),
     finish: z.string().trim().min(2).max(120),
     dimensions: z.string().trim().min(3).max(180),
@@ -44,9 +48,20 @@ const updateSchema = z.object({
   generationJobIds: z.array(z.string().uuid()).max(20).optional(),
 });
 
+const completedReviewChecksSchema = z.object({
+  accuracy: z.literal(true),
+  localization: z.literal(true),
+  images: z.literal(true),
+  pricing: z.literal(true),
+}).strict();
+
 const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("submit-review") }),
-  z.object({ action: z.literal("approve"), notes: z.string().trim().max(2_000).optional() }),
+  z.object({
+    action: z.literal("approve"),
+    checks: completedReviewChecksSchema,
+    notes: z.string().trim().max(2_000).optional(),
+  }),
   z.object({ action: z.literal("reject"), notes: z.string().trim().min(3).max(2_000) }),
   z.object({ action: z.literal("publish") }),
   z.object({ action: z.literal("archive") }),
@@ -84,7 +99,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       id,
       {
         sku: draft.sku,
-        categorySlug: draft.category.trim().toLowerCase() === "accessories" ? "objects" : draft.category.trim().toLowerCase(),
+        categorySlug: adminProductCategorySlug(draft.category),
         priceCents: draft.price * 100,
         stock: draft.stock,
         dimensions: { display: draft.dimensions, finish: draft.finish, leadTime: `${draft.leadTimeWeeks} weeks` },
@@ -128,7 +143,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const product = action.action === "submit-review"
       ? submitProductForReview(id, user.id)
       : action.action === "approve"
-        ? reviewProduct(id, { decision: "APPROVED", notes: action.notes, reviewerId: user.id })
+        ? reviewProduct(id, {
+            decision: "APPROVED",
+            notes: action.notes,
+            reviewerId: user.id,
+            checks: action.checks,
+          })
         : action.action === "reject"
           ? reviewProduct(id, { decision: "REJECTED", notes: action.notes, reviewerId: user.id })
           : action.action === "publish"

@@ -11,7 +11,7 @@ import {
   TextLink,
 } from "@/components/admin/admin-ui";
 import { AdminIcon } from "@/components/admin/icons";
-import { listOrders } from "@/lib/db/admin";
+import { getNetSalesSummary, listOrders } from "@/lib/db/admin";
 import { listProducts } from "@/lib/db/products";
 import { listUsers } from "@/lib/db/users";
 
@@ -19,10 +19,10 @@ export default function AdminOverviewPage() {
   const products = listProducts({ limit: 200 });
   const activeProducts = products.map(toAdminProduct).filter((product) => product.status !== "Archived");
   const orders = listOrders({ limit: 200 }).map(toAdminOrder);
+  const netSales = getNetSalesSummary({ days: 30 });
   const users = listUsers({ limit: 200 });
   const publishedCount = products.filter((product) => product.status === "PUBLISHED").length;
   const reviewCount = products.filter((product) => product.status === "IN_REVIEW" || product.status === "DRAFT").length;
-  const sales = orders.reduce((sum, order) => sum + order.total, 0);
 
   return (
     <div>
@@ -42,11 +42,11 @@ export default function AdminOverviewPage() {
           value={String(publishedCount).padStart(2, "0")}
         />
         <Metric
-          detail="Mock payment orders, last 30 days"
+          detail="Paid mock orders, rolling 30 days"
           index="02"
           label="Net sales"
-          trend={`${orders.length} orders`}
-          value={formatCurrency(sales)}
+          trend={`${netSales.orderCount} orders`}
+          value={formatCurrency(netSales.totalCents / 100)}
         />
         <Metric
           detail="Catalog and localization checks"

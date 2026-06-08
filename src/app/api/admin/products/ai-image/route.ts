@@ -106,7 +106,6 @@ export async function POST(request: Request) {
     };
     const generation = createAiGenerationJob({
       entityType: "product_image",
-      entityId: input.productId ?? null,
       model,
       prompt: fullPrompt,
       output: provenance,

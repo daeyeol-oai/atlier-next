@@ -50,7 +50,7 @@ export function AuthForm({
       if (!response.ok) {
         const message =
           typeof data.error === "string" ? data.error : data.error?.message;
-        throw new Error(message || "Authentication failed.");
+        throw new Error(message || copy.authenticationFailed);
       }
       await fetch("/api/cart/merge", { method: "POST" }).catch(() => undefined);
       window.dispatchEvent(
@@ -62,7 +62,7 @@ export function AuthForm({
       router.refresh();
     } catch (authError) {
       setError(
-        authError instanceof Error ? authError.message : "Authentication failed.",
+        authError instanceof Error ? authError.message : copy.authenticationFailed,
       );
       setSubmitting(false);
     }
@@ -71,7 +71,7 @@ export function AuthForm({
   return (
     <main className="qm-auth-page">
       <section className="qm-auth-editorial">
-        <p className="qm-kicker">ATLIER ACCOUNT · 01</p>
+        <p className="qm-kicker">{copy.accountEdition}</p>
         <h1>{isSignup ? copy.createAccountTitle : copy.signInTitle}</h1>
         <p>{isSignup ? copy.createAccountBody : copy.signInBody}</p>
       </section>

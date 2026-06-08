@@ -60,7 +60,7 @@ export function ShopGrid({
   return (
     <section className="qm-shop-browser" aria-labelledby="shop-products-title">
       <h2 className="sr-only" id="shop-products-title">
-        Products
+        {copy.productsLabel}
       </h2>
       <div className="qm-shop-toolbar">
         <div className="qm-filter-group" aria-label={copy.filter}>
@@ -94,7 +94,7 @@ export function ShopGrid({
             />
           </label>
           <label>
-            <span className="sr-only">Sort</span>
+            <span className="sr-only">{copy.sort}</span>
             <select
               onChange={(event) => setSort(event.target.value as SortOption)}
               value={sort}

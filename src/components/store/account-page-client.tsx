@@ -106,7 +106,11 @@ export function AccountPageClient({
               {visibleOrders.slice(0, 4).map((order) => (
                 <div className="qm-account-order" key={order.id}>
                   <span>{order.orderNumber}</span>
-                  <span>{new Date(order.createdAt).toLocaleDateString()}</span>
+                  <span>
+                    {new Date(order.createdAt).toLocaleDateString(
+                      locale === "zh" ? "zh-CN" : locale,
+                    )}
+                  </span>
                   <strong>{formatPrice(order.totalCents, locale)}</strong>
                 </div>
               ))}

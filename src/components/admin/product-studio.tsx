@@ -3,6 +3,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  adminProductCategories,
+  adminProductCategoryFromSlug,
+  type AdminProductCategory,
+} from "@/lib/catalog/admin-product";
 import { AdminIcon } from "./icons";
 import { StatusPill } from "./admin-ui";
 import { adminProducts } from "./admin-data";
@@ -26,7 +31,7 @@ interface LocalizedProductCopy {
 
 interface ProductDraft {
   sku: string;
-  category: string;
+  category: AdminProductCategory;
   material: string;
   finish: string;
   dimensions: string;
@@ -62,7 +67,7 @@ function draftFromPrompt(prompt: string, productId?: string): ProductDraft {
 
   return {
     sku: source?.id ?? "ATL-007",
-    category: source?.category ?? "Seating",
+    category: adminProductCategoryFromSlug(source?.category ?? "Seating"),
     material: sourceMaterial,
     finish: "Natural oil",
     dimensions: "W 72 × D 78 × H 69 cm",
@@ -232,7 +237,7 @@ export function ProductStudio({ productId }: { productId?: string }) {
         const leadTime = String(dimensions.leadTime ?? "4");
         const loadedDraft: ProductDraft = {
           sku: product.sku,
-          category: (product.categorySlug ?? "objects").replace(/(^|-)\w/g, (match) => match.replace("-", "").toUpperCase()),
+          category: adminProductCategoryFromSlug(product.categorySlug),
           material: product.materials.join(", "),
           finish: String(dimensions.finish ?? "Natural oil"),
           dimensions: String(dimensions.display ?? "To be confirmed"),
@@ -488,7 +493,11 @@ export function ProductStudio({ productId }: { productId?: string }) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(
         action === "approve"
-          ? { action, notes: "Approved through the four-part editorial checklist." }
+          ? {
+              action,
+              checks: reviewed,
+              notes: "Approved through the four-part editorial checklist.",
+            }
           : { action },
       ),
     });
@@ -742,7 +751,17 @@ export function ProductStudio({ productId }: { productId?: string }) {
             <p className="mb-6 text-[9px] font-semibold uppercase tracking-[0.2em] text-[#777342]">Structured details</p>
             <div className="grid gap-x-7 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
               <Field disabled={isArchived} label="SKU" onChange={(value) => updateDraft("sku", value)} value={draft.sku} />
-              <Field disabled={isArchived} label="Category" onChange={(value) => updateDraft("category", value)} value={draft.category} />
+              <label className="block">
+                <span className="mb-2 block text-[9px] font-semibold uppercase tracking-[0.17em] text-[#6f6c64]">Category</span>
+                <select
+                  className="h-11 w-full border-b border-[#aaa69c] bg-transparent px-0 text-sm outline-none transition-colors focus:border-[#777342]"
+                  disabled={isArchived}
+                  onChange={(event) => updateDraft("category", event.target.value as AdminProductCategory)}
+                  value={draft.category}
+                >
+                  {adminProductCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                </select>
+              </label>
               <Field disabled={isArchived} label="Canonical material" onChange={(value) => updateDraft("material", value)} value={draft.material} />
               <Field disabled={isArchived} label="Canonical finish" onChange={(value) => updateDraft("finish", value)} value={draft.finish} />
               <Field disabled={isArchived} label="Canonical dimensions" onChange={(value) => updateDraft("dimensions", value)} value={draft.dimensions} />

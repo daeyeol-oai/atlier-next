@@ -83,6 +83,76 @@ describe("renderSpec", () => {
     expect(markdown).toContain("@\u200bmaintainer");
     expect(markdown).toContain("&lt;script&gt;");
   });
+
+  it("normalizes Given/When/Then prefixes supplied by the model", () => {
+    const markdown = renderSpec({
+      ...spec,
+      acceptanceCriteria: [
+        {
+          id: "AC-2",
+          given: "Given: two finishes are available",
+          when: "When the shopper opens compare",
+          then: "Then both finish details remain visible.",
+        },
+      ],
+    });
+
+    expect(markdown).toContain(
+      "**AC-2** Given two finishes are available, when the shopper opens compare, then both finish details remain visible.",
+    );
+    expect(markdown).not.toMatch(/Given\s+Given|when\s+When|then\s+Then/i);
+  });
+
+  it("extracts one canonical criterion when a field contains the full statement", () => {
+    const markdown = renderSpec({
+      ...spec,
+      acceptanceCriteria: [
+        {
+          id: "AC-3",
+          given:
+            "Given two finishes are available,When the shopper opens compare;Then both finish details remain visible.",
+          when: "When the shopper opens compare",
+          then: "Then both finish details remain visible",
+        },
+      ],
+    });
+
+    const criterion = markdown
+      .split("\n")
+      .find((line) => line.includes("**AC-3**"));
+    expect(criterion).toBe(
+      "- **AC-3** Given two finishes are available, when the shopper opens compare, then both finish details remain visible.",
+    );
+    expect(criterion?.match(/\bthen\b/gi)).toHaveLength(1);
+  });
+
+  it("splits partially combined fields and renders explicit text for label-only clauses", () => {
+    const markdown = renderSpec({
+      ...spec,
+      acceptanceCriteria: [
+        {
+          id: "AC-4",
+          given: "a product is available, when the shopper selects it",
+          when: "When the shopper selects it, then the comparison opens",
+          then: "Then",
+        },
+        {
+          id: "AC-5",
+          given: "Given",
+          when: "When:",
+          then: "Then -",
+        },
+      ],
+    });
+
+    expect(markdown).toContain(
+      "**AC-4** Given a product is available, when the shopper selects it, then the comparison opens.",
+    );
+    expect(markdown).toContain(
+      "**AC-5** Given the precondition is not specified, when the triggering action is not specified, then the expected outcome is not specified.",
+    );
+    expect(markdown).not.toMatch(/then\s*\./i);
+  });
 });
 
 describe("upsertManagedBlock", () => {

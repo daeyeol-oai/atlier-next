@@ -9,7 +9,8 @@ export function hasOpenAIKey() {
 }
 
 export function isOpenAIDemoMode() {
-  return process.env.OPENAI_DEMO_MODE === "1" || !hasOpenAIKey();
+  if (process.env.OPENAI_DEMO_MODE === "1") return true;
+  return process.env.NODE_ENV !== "production" && !hasOpenAIKey();
 }
 
 export function getOpenAIClient() {
