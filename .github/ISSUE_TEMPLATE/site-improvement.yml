@@ -1,0 +1,57 @@
+name: Site improvement
+description: Suggest a storefront, account, admin, localization, or shopping-assistant improvement.
+title: "[Improvement] "
+labels: ["source:github", "type:improvement", "triage:manual"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve ATLIER. Do not include credentials, payment details, or private customer data.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is difficult, unclear, missing, or not working as expected?
+      placeholder: Describe the user and the problem they encounter.
+    validations:
+      required: true
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: What should the improved experience make possible?
+      placeholder: Describe the result rather than prescribing implementation details.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Primary area
+      options:
+        - Storefront
+        - Catalog and products
+        - Cart, checkout, and orders
+        - Account and authentication
+        - Administration
+        - Shopping assistant
+        - Localization
+        - Platform and developer experience
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and examples
+      description: Add workflows, screenshots, or constraints that help explain the request.
+
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Data safety
+      options:
+        - label: I have not included API keys, passwords, payment details, or private customer data.
+          required: true
